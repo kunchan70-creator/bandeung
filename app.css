@@ -519,3 +519,4 @@ em.hl{font-style:normal;font-weight:700;color:var(--ink);background:linear-gradi
 .rs-list li b{font-weight:600;color:#8b95a1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rs-lt{font-variant-numeric:tabular-nums;font-size:12px}
 .rs-list li.done i{background:#e8f3ff;border-color:#e8f3ff;color:#3182f6}.rs-list li.done b{color:#4e5968}
 .rs-list li.on i{background:#3182f6;border-color:#3182f6;color:#fff}.rs-list li.on b{color:#191f28;font-weight:800}.rs-list li.act b{}
+.rs-rows li{flex-wrap:wrap;row-gap:0}.rs-rows li span{white-space:nowrap}

@@ -633,8 +633,10 @@ function rp3Steps(st) {
     if (nb) rows.push({s: "b", t: `${sym} ${uSum([nb])} 매수`, w: `지정가${rp2Lim(nb, x, sym)}`});
     else { const pl = (nx?.q || []).find((y) => y.lim && /단타 자금/.test(y.why)); if (pl) rows.push({s: "b", t: `${sym} 추가 매수`, w: `지정가 $${pl.lim.toFixed(2)}`}); }
     const held = rp2Line(st.ev.filter((e) => e.kind === "b" && e.i <= i).map((e) => e.y), tp);
-    const same = held && lastTgt != null && Math.abs(held.tgt - lastTgt) < .005;
-    if (held) rows.push({s: "s", t: `${sym} 전량 매도`, w: `지정가 $${held.tgt.toFixed(2)}${same ? " · 그대로" : lastTgt != null ? " · 고침" : ""}`, same});
+    // 지금 걸려 있는 매도 주문(장 시작 체결로 이미 고친 것 포함)과 같으면 '그대로'
+    const pv = rp2Line(st.ev.filter((e) => e.kind === "b" && e.eff < i + st.PA).map((e) => e.y), tp), cur0 = pv ? pv.tgt : lastTgt;
+    const same = held && cur0 != null && Math.abs(held.tgt - cur0) < .005;
+    if (held) rows.push({s: "s", t: `${sym} 전량 매도`, w: `지정가 $${held.tgt.toFixed(2)}${same ? " · 그대로" : cur0 != null ? " · 고침" : ""}`, same});
     if (held) lastTgt = held.tgt;
     if (!rows.length) continue;
     if (rows.every((r) => r.same)) { out.push({T: i + st.PA + .006, tone: "info", tag: "알림", time: kt(x.d, RP_ALERT), title: "바꿀 주문 없음", sub: `걸어 둔 매도 주문 $${held.tgt.toFixed(2)}를 그대로 둡니다`}); continue; }
@@ -672,10 +674,13 @@ function rp3Card(s, k, n) {
   return `<div class="rs-card ${s.tone}"><div class="rs-top"><span class="rs-tag">${s.tag}</span><span>${k + 1}/${n}</span>${s.time ? `<span class="rs-time">한국 ${s.time}</span>` : ""}</div>
     <b class="rs-t">${s.title}</b>${s.rows ? `<ol class="rs-rows">${s.rows.map((r) => `<li class="${r.s === "b" ? "up" : "down"}"><b>${r.s === "b" ? "▲" : "▼"} ${r.t}</b><span>${r.w}</span></li>`).join("")}</ol>` : ""}${s.sub ? `<small class="rs-s">${s.sub}</small>` : ""}</div>`;
 }
-function rp3Render(el, o) {
-  let R = el._R;
-  if (!R) { const st = rp2Build(o); if (!st) { el.innerHTML = `<div class="ed-cap">차트 자료를 불러오는 중입니다</div>`; return; } R = el._R = {st, steps: rp3Steps(st), T: 0, si: -1, target: null, auto: false, wait: 0}; }
-  const S3 = R.steps, N = R.st.days.length, alive = () => el.isConnected && el._R === R;
+function rp3Render(el, o, onDone) {
+  const edu = !o || !o.rd; o = o || {};
+  let R = edu ? RP2 : el._R;
+  if (!R) { const st = rp2Build(o); if (!st) { el.innerHTML = `<div class="ed-cap">차트 자료를 불러오는 중입니다</div>`; return; } R = {st, steps: rp3Steps(st), T: 0, si: -1, target: null, auto: false, wait: 0}; if (edu) RP2 = R; else el._R = R; }
+  if (edu) el._R = R;
+  const S3 = R.steps, N = R.st.days.length, alive = () => el.isConnected && el._R === R && (!edu || RP2 === R);
+  const fin = () => { if (R.si >= S3.length - 1) { if (edu) { if (!rpDone) { rpDone = true; onDone?.(); } } else onDone?.(); } };
   el.innerHTML = `<div class="rp rp2 rp3"><div class="rp2-h"><b id="rp2D"></b><span id="rp2C"></span></div><div class="rp2-v"><div id="rp2S"></div></div>
     <div class="rp2-mix" id="rp2M"></div><div id="rs3C"></div>
     <div class="rs-b"><button id="rsP" aria-label="이전 단계">‹</button><button id="rsN" class="go">다음 단계 ›</button><button id="rsA" aria-label="자동 재생"></button></div>
@@ -685,12 +690,12 @@ function rp3Render(el, o) {
     if (anim && S3[j].T > R.T) { R.target = j; } else { R.T = S3[j].T; R.si = j; R.target = null; } };
   const draw = () => {
     const f = rp2Frame(R.st, Math.min(R.T, N - .0001)), x = f.day;
-    $("#rp2D").innerHTML = `${ymd(x.d).slice(5)} <em class="rp2-src">${x.src === "5m" ? "실제 5분봉" : x.src === "60m" ? "실제 1시간봉" : "일봉 추정"}</em>`; $("#rp2C").innerHTML = `<b>${f.ck.lab}</b> ${f.ck.sub}`;
+    $("#rp2D").innerHTML = `${edu ? ymd(x.d) : ymd(x.d).slice(5)}${o.intra ? ` <em class="rp2-src">${x.src === "5m" ? "실제 5분봉" : x.src === "60m" ? "실제 1시간봉" : "일봉 추정"}</em>` : ""}`; $("#rp2C").innerHTML = `<b>${f.ck.lab}</b> ${f.ck.sub}`;
     $("#rp2S").innerHTML = f.svg; if (f.mix !== lastMix) { $("#rp2M").innerHTML = f.mix; lastMix = f.mix; }
     if (R.si !== lastSi) { lastSi = R.si; $("#rs3C").innerHTML = rp3Card(S3[R.si], R.si, S3.length);
       document.querySelectorAll("#rs3L li").forEach((li, j) => { li.classList.toggle("done", j < R.si); li.classList.toggle("on", j === R.si); });
       const on = $("#rs3L li.on"); if (on && R.si > 0) on.scrollIntoView({block: "nearest", behavior: "smooth"});
-      $("#rsN").textContent = R.si >= S3.length - 1 ? "처음부터" : R.si < 0 ? "시작 ›" : "다음 단계 ›"; $("#rsP").disabled = R.si <= 0; }
+      $("#rsN").textContent = R.si >= S3.length - 1 ? "처음부터" : R.si < 0 ? "시작 ›" : "다음 단계 ›"; $("#rsP").disabled = R.si <= 0; fin(); }
     $("#rsA").innerHTML = R.auto ? "❚❚" : "▶";
   };
   let last = performance.now();
@@ -743,7 +748,7 @@ function eduLessons() {
       art: `<div class="ed-flow"><div><em class="up">▲</em><b>$100.00</b><small>매수 체결</small></div><i>→</i><div><em class="down">▼</em><b>$${(100 * (1 + T / 100)).toFixed(2)}</b><small>바로 매도 주문</small></div></div>`},
     {h: "10거래일 안에<br>정리합니다", p: `마지막 매수일부터 <b>10거래일</b> 안에 목표가에 닿지 않으면, 그날 장 마감에 손익과 관계없이 전량 매도합니다. 레버리지는 오래 들고 있을수록 손실이 커질 수 있습니다.`,
       art: `<div class="ed-days">${Array.from({length: 10}, (_, i) => `<i style="--k:${i}" class="${i === 9 ? "end" : ""}">${i + 1}</i>`).join("")}</div><div class="ed-cap">10일째 장 마감 = 정리</div>`},
-    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +7.5%). ${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}중요한 순간마다 멈추고 설명합니다. 읽은 뒤 <b>계속</b>을 누르십시오.`, replay: true},
+    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +7.5%). ${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}<b>다음 단계</b>를 누를 때마다 알림 → 체결 순서로 한 장면씩 넘어갑니다. 끝까지 보십시오.`, replay: true},
     {h: "평소에는<br>200일선을 따릅니다", p: `QQQ가 200일선 위로 확실히 올라서면 <b>QQQ 매수</b>, 확실히 내려가면 <b>매도 후 현금 대기</b>입니다. 공포 단타가 끝나도 <b>10거래일</b>은 현금으로 기다렸다가 QQQ를 다시 매수합니다. 이 주문도 알림으로 옵니다.`,
       art: `<div class="tour-checklist"><div style="--i:0"><b>200일선 위</b><span>QQQ 보유</span></div><div style="--i:1"><b>200일선 아래</b><span>현금 대기</span></div></div>`},
     {h: "손실도<br>날 수 있습니다", p: `과거 성적은 미래를 보장하지 않습니다.${sc ? ` 과거 공포 단타를 보유하는 동안 계좌는 최대 <b>${pct(sc.sw_acc_worst, 0)}</b>까지 평가손실이 났습니다.` : ""} 감당할 수 있는 비중으로 시작하십시오.`,
@@ -774,7 +779,8 @@ function openEdu(i = 0) {
       <div class="tour-nav">${i ? '<button id="edP">이전</button>' : ""}<button class="btn" id="edN" ${x.replay && !rpDone && !eduReview ? "disabled" : ""}>${i === L.length - 1 ? (eduReview ? "다 봤습니다" : "확인 문제 풀기") : x.replay && !rpDone && !eduReview ? "끝까지 보십시오" : "다음"}</button></div></div>`;
     if (i) $("#edP").onclick = () => openEdu(i - 1);
     $("#edN").onclick = () => { if (x.replay && !rpDone && !eduReview) return; if (eduReview && i === L.length - 1) return close(); openEdu(i + 1); };
-    if (x.replay) rp2Render($("#rpBox"), () => { const b = $("#edN"); if (b && !eduReview) { b.disabled = false; b.textContent = "다음"; } });
+    if (x.replay) { const box = $("#rpBox"), done = () => { const b = $("#edN"); if (b && !eduReview) { b.disabled = false; b.textContent = "다음"; } };
+      rp3Render(box, null, done); }
   } else if (i < N) {
     const k = i - L.length, x = Q[k], picked = eduAns[k];
     el.innerHTML = `<div class="tour-inner forward">${top}<div class="tour-copy"><h1 class="ed-q">${x.q}</h1></div>
