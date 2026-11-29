@@ -1,5 +1,5 @@
 // 설치형 웹앱용. 화면 파일은 새 것 먼저(안 되면 저장본), 자료는 항상 새로(안 되면 저장본).
-const C = "bd-v8";
+const C = "bd-v9";
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(C).then((c) => c.addAll(["./", "app.css", "app.js", "chart.js", "manifest.json", "icons/icon-192.png"]).catch(() => {}))); });
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 // 11-27 푸시: 서버(Cloudflare bandeung-push)는 내용 없이 깨우기만 → 최신 알림을 받아서 띄움
@@ -16,6 +16,16 @@ function v2text(p, set) {
   const inst = (set.inst === "QQQM" ? "QQQ" : set.inst) || "TQQQ", lot = Number(set.lot) || 20, L = (p.per || {})[inst] || [];
   const md = (d) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : "";
   const open = `정규장 한국 ${kHM(p.sess, 570)}부터`, ahEnd = `애프터마켓 한국 ${kHM(p.close, 1200)}까지`;
+  // 11-30 사용자 '알림 하나에 주문 5개 · 너무 많다' → part=am(장 마감 직후: 지금 애프터마켓) / pm(정규장 2시간 30분 전: 오늘 밤 정규장). 시각은 제목에, 줄은 짧게
+  if (p.part === "am" || p.part === "pm") {
+    const r2 = L.map(([k, s, px, v]) => k === "b" ? `▲ ${s} 매수 ${usd(px)} 이하 · 계좌 ${+(v * lot).toFixed(1)}%${p.part === "pm" ? `(${unitW(v)})` : ""}`
+      : k === "s" ? `▼ ${s} 매도 ${usd(px)} 이상 · 보유 전량`
+      : k === "e" ? `▼ ${s} 보유 전량 매도 · 오늘 장 마감 전(보유 기한)`
+      : k === "fs" ? (p.part === "am" ? `▼ ${s} 매도 ${usd(px)} 이상 · 매수 자금(먼저)` : `▼ ${s} 시가 매도 · 매수 자금`)
+      : k === "tb" ? `▲ ${s} 매수 ${usd(px)} 이하 · 200일선 위` : `▼ ${s} 매도 ${usd(px)} 이상 · 200일선 아래`);
+    const t2 = p.part === "am" ? `피어바이 · 지금 애프터마켓(한국 ${kHM(p.close, 1200)}까지) · ${r2.length}건` : `피어바이 · 오늘 밤 정규장(한국 ${kHM(p.sess, 570)} 시작) · ${r2.length}건`;
+    return {title: r2.length ? t2 : "피어바이 · 내 종목 주문 없음", body: (r2.length ? r2.join("\n") : `${inst}는 새 주문이 없습니다`) + `\n내 설정: ${inst} · 한 묶음 ${lot}%`, has: r2.length > 0};
+  }
   const rows = L.map(([k, s, px, v, f]) => k === "b" ? (f === "ah" ? `▲ ${s} 매수 ${usd(px)} 이하 · ${ahEnd} · 계좌 ${+(v * lot).toFixed(1)}%` : `▲ ${s} 매수 ${usd(px)} 이하 · ${open} · 계좌 ${+(v * lot).toFixed(1)}%(${unitW(v)})`)
     : k === "s" ? `▼ ${s} 매도 ${usd(px)} 이상 · 보유 전량 · ${open}`
     : k === "e" ? `▼ ${s} 보유 전량 매도 · 보유 기한 · 한국 ${md(new Date(Date.parse(v + "T00:00:00Z") + 864e5).toISOString().slice(0, 10))} ${kHM(v, 950)} 장 마감 전`

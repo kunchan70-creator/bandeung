@@ -551,3 +551,7 @@ em.hl{font-style:normal;font-weight:700;color:var(--ink);background:linear-gradi
 .pz b{display:block;font-size:13.5px;color:#191f28;margin-bottom:2px}
 @keyframes pzIn{from{transform:translateY(-110%);opacity:0}to{transform:none;opacity:1}}
 .rp2[data-f="alert"] .rp2-v #rp2S{opacity:.25}.rp2[data-f="alert"] .rp2-v{opacity:1}
+/* 11-30 QQQ 기준 재생: 머리 = QQQ 가격(크게) + 내 종목(작게) */
+.rp2-px small{font-size:12px;color:#6b7684;margin-left:6px}.rp2-px small span{font-size:12px}
+.rp2[data-f="alert"] .rp2-v #rp2S{opacity:.35}
+.rs-card.act .rs-tag{background:#3182f6}
