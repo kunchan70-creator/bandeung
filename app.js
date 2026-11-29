@@ -572,27 +572,34 @@ function rp2Stops(st) {   // 11-28 사용자 '속도가 빨라 이해가 어렵�
   });
   return out.sort((a, b) => a.T - b.T);
 }
-// o 없음 = 교육(2025-04 관세 폭락), o = {rd, sym, intra, trend} = 기록 화면 '자세히 보기'(11-29)
+// o 없음 = 교육(2025-04 관세 폭락), o = {rd, sym, intra, trend, mixw...} = 기록 화면 '자세히 보기'(11-29)
+// 11-30 사용자 '단계 카드는 아니다 · 예전(캔들이 흐르다 멈춤)으로 되돌리고 고쳐라 · 캔들·알림·문구·비중·시각이 한꺼번에 바뀌어 눈을 어디 둘지 모르겠다'
+// → 흐르는 동안은 캔들과 시계만 움직임(설명 칸은 비움). 멈추면 그 순간 볼 곳 하나만 밝게(알림 = 알림 카드 / 체결 = 차트 / QQQ 매매 = 계좌 막대), 나머지는 흐리게. 설명은 제목 한 줄 + 보조 한 줄.
 function rp2Render(el, onDone, o) {
-  let R = o ? el._R : RP2;
-  if (!R) { const st = rp2Build(o); if (!st) { el.innerHTML = `<div class="ed-cap">차트 자료를 불러오는 중입니다</div>`; return; } R = {st, T: 0, play: true, sp: 1, stops: rp2Stops(st), si: 0, cap: "", done: false}; if (o) el._R = R; else RP2 = R; }
-  const N = R.st.days.length, alive = () => el.isConnected && (o ? el._R === R : RP2 === R);
-  const fin = () => { if (o) { R.done = true; onDone?.(); } else if (!rpDone) { rpDone = true; onDone?.(); } };
-  el.innerHTML = `<div class="rp rp2"><div class="rp2-h"><b id="rp2D"></b><span id="rp2C"></span></div><div class="rp2-v"><div id="rp2S"></div><div id="rp2N"></div></div>
-    <div class="rp2-hold"><div class="ed-box sm" id="rp2B"></div><span id="rp2U"></span></div>${o ? `<div class="rp2-mix" id="rp2M"></div>` : ""}<div class="rp2-q" id="rp2Q"></div><div class="rp2-l" id="rp2L"></div>
-    <div class="rp2-b"><button id="rp2P">‹ 이전 날</button><button id="rp2G" class="go"></button><button id="rp2X">${R.sp}배속</button><button id="rp2F">다음 날 ›</button></div></div>`;
-  let lastNote = null, lastCap = null;
-  const seek = (T) => { R.T = T; R.si = R.stops.findIndex((s) => s.T > T + 1e-6); if (R.si < 0) R.si = R.stops.length; R.cap = ""; };
+  const edu = !o; o = o || {};
+  let R = edu ? RP2 : el._R;
+  if (!R || !R.steps) { const st = rp2Build(edu ? null : o); if (!st) { el.innerHTML = `<div class="ed-cap">차트 자료를 불러오는 중입니다</div>`; return; }
+    R = {st, steps: rp3Steps(st), T: 0, play: true, sp: 1, si: 0, cap: null}; if (edu) RP2 = R; else el._R = R; }
+  if (edu) el._R = R;
+  const N = R.st.days.length, alive = () => el.isConnected && el._R === R && (!edu || RP2 === R), S3 = R.steps;
+  const fin = () => { if (edu) { if (!rpDone) { rpDone = true; onDone?.(); } } else onDone?.(); };
+  el.innerHTML = `<div class="rp rp2" data-f="play"><div class="rp2-h"><b id="rp2D"></b><span id="rp2C"></span></div><div class="rp2-v"><div id="rp2S"></div></div>
+    ${R.st.mixw ? `<div class="rp2-mix" id="rp2M"></div>` : `<div class="rp2-hold"><div class="ed-box sm" id="rp2B"></div><span id="rp2U"></span></div>`}<div class="rp2-q" id="rp2Q"></div>
+    <div class="rp2-b"><button id="rp2P">‹ 이전</button><button id="rp2G" class="go"></button><button id="rp2X">${R.sp}배속</button><button id="rp2F">건너뛰기 ›</button></div></div>`;
+  const root = el.firstElementChild;
+  let lastMix = null, lastCap = undefined;
+  const seek = (T) => { R.T = T; R.si = S3.findIndex((s) => s.T > T + 1e-6); if (R.si < 0) R.si = S3.length; R.cap = null; };
   const draw = () => {
-    const f = rp2Frame(R.st, Math.min(R.T, N - .0001)), x = f.day;
-    $("#rp2D").innerHTML = `${o ? ymd(x.d).slice(5) : ymd(x.d)}${o ? ` <em class="rp2-src">${x.src === "5m" ? "실제 5분봉" : x.src === "60m" ? "실제 1시간봉" : "일봉 추정"}</em>` : ""}`; $("#rp2C").innerHTML = `<b>${f.ck.lab}</b> ${f.ck.sub}`;
-    if (o && f.mix !== R.lastMix) { $("#rp2M").innerHTML = f.mix; R.lastMix = f.mix; }
-    $("#rp2S").innerHTML = f.svg; if (f.note !== lastNote) { $("#rp2N").innerHTML = f.note; lastNote = f.note; } $("#rp2B").innerHTML = f.box;
-    $("#rp2U").innerHTML = f.sold ? `<b class="up">거래 종료</b> · 다음 공포까지 기다립니다` : f.units ? `보유 <b>${+f.units.toFixed(1)}묶음</b>${f.cur ? ` · 평단 $${f.cur.avg.toFixed(2)}` : ""}` : "보유 없음 · 공포를 기다립니다";
-    const cap = R.cap || (R.T >= N - .001 ? `<b>재생이 끝났습니다.</b> 알림 → 지정가 체결 → 평균 단가와 매도 주문 낮추기 → 반등에 매도, 이 순서가 전부입니다.` : "");
-    if (cap !== lastCap) { $("#rp2Q").innerHTML = cap ? `<div>${cap}</div>` : ""; $("#rp2Q").classList.toggle("on", !!cap); lastCap = cap; }
-    $("#rp2L").innerHTML = f.log.length ? f.log.map((l) => `<div>${l}</div>`).join("") : `<div class="mute">나스닥이 빠지고 있습니다. 아직 매수 조건이 모두 맞지 않습니다.</div>`;
-    $("#rp2G").textContent = R.T >= N - .001 ? "처음부터" : R.cap ? "계속 ›" : R.play ? "❚❚ 멈춤" : "▶ 재생";
+    const f = rp2Frame(R.st, Math.min(R.T, N - .0001)), x = f.day, end = R.T >= N - .001;
+    $("#rp2D").innerHTML = `${edu ? ymd(x.d) : ymd(x.d).slice(5)}${o.intra ? ` <em class="rp2-src">${x.src === "5m" ? "실제 5분봉" : x.src === "60m" ? "실제 1시간봉" : "일봉 추정"}</em>` : ""}`; $("#rp2C").innerHTML = `<b>${f.ck.lab}</b> ${f.ck.sub}`;
+    $("#rp2S").innerHTML = f.svg;
+    if (R.st.mixw) { if (f.mix !== lastMix) { $("#rp2M").innerHTML = f.mix; lastMix = f.mix; } }
+    else { $("#rp2B").innerHTML = f.box; $("#rp2U").innerHTML = f.sold ? `<b class="up">거래 종료</b>` : f.units ? `보유 <b>${+f.units.toFixed(1)}묶음</b>${f.cur ? ` · 평단 $${f.cur.avg.toFixed(2)}` : ""}` : "보유 없음"; }
+    const cap = R.cap || (end ? {tone: "end", title: "재생이 끝났습니다", sub: "알림 → 주문 걸기 → 체결, 이 순서가 반복됩니다"} : null);
+    if (cap !== lastCap) { lastCap = cap;
+      $("#rp2Q").innerHTML = cap ? rp3Card(cap) : `<div class="rp2-idle">${R.play ? "다음 순간까지 흘러갑니다" : "▶ 재생을 누르십시오"}</div>`;
+      root.dataset.f = cap ? (cap.focus || "chart") : "play"; }
+    $("#rp2G").textContent = end ? "처음부터" : R.cap ? "계속 ›" : R.play ? "❚❚ 멈춤" : "▶ 재생";
   };
   let last = performance.now();
   const loop = (now) => {
@@ -600,15 +607,15 @@ function rp2Render(el, onDone, o) {
     const dt = Math.max(0, Math.min(.1, (now - last) / 1000)); last = now;
     if (R.play && R.T < N) {
       let nt = Math.min(N, R.T + dt * R.sp / 8);   // 하루 8초(1배속)
-      const s = R.stops[R.si];
-      if (s && nt >= s.T) { nt = s.T; R.play = false; R.cap = s.cap; R.si++; }
+      const s = S3[R.si];
+      if (s && nt >= s.T) { nt = s.T; R.play = false; R.cap = s; R.si++; }
       R.T = nt; if (R.T >= N - .001) { R.play = false; fin(); }
     }
     draw(); requestAnimationFrame(loop);
   };
-  $("#rp2G").onclick = () => { if (R.T >= N - .001) { seek(0); R.play = true; } else if (R.cap) { R.cap = ""; R.play = true; } else R.play = !R.play; };
-  $("#rp2P").onclick = () => { seek(Math.max(0, Math.floor(R.T - 1e-6) - (R.T - Math.floor(R.T) < .15 ? 1 : 0))); R.play = false; };
-  $("#rp2F").onclick = () => { seek(Math.min(N - .001, Math.floor(R.T) + 1)); R.play = false; if (R.T >= N - 1) fin(); };
+  $("#rp2G").onclick = () => { if (R.T >= N - .001) { seek(0); R.play = true; } else if (R.cap) { R.cap = null; R.play = true; } else R.play = !R.play; lastCap = undefined; };
+  $("#rp2P").onclick = () => { const k = Math.max(0, R.si - 2), s = S3[k]; if (s) { R.T = s.T; R.cap = s; R.si = k + 1; } else seek(0); R.play = false; lastCap = undefined; };   // 바로 앞 멈춤 장면으로
+  $("#rp2F").onclick = () => { const s = S3[R.si]; if (s) { R.T = s.T; R.cap = s; R.si++; R.play = false; } else { R.T = N - .0005; R.play = false; fin(); } lastCap = undefined; };   // 다음 멈춤 장면으로 바로
   $("#rp2X").onclick = () => { R.sp = R.sp === 1 ? 2 : R.sp === 2 ? .5 : 1; $("#rp2X").textContent = `${R.sp}배속`; };
   draw(); requestAnimationFrame(loop);
 }
@@ -621,7 +628,7 @@ function rp3Steps(st) {
   // 0) 거래 전 계좌
   if (st.mixw) { const m0 = st.mixw[H.dates[days[0].k - 1]];
     if (m0) { const why = rp2CashWhy(st).replace(/^.*?\.\s*/, "").replace(/<[^>]+>/g, "");
-      out.push({T: .02, tone: "info", tag: "시작", time: "", title: `거래 전 계좌 · 현금 ${pc(m0[3])}% · QQQ ${pc(m0[1])}%`, sub: why}); } }
+      out.push({T: .02, tone: "info", tag: "시작", focus: "mix", time: "", title: `거래 전 계좌 · 현금 ${pc(m0[3])}% · QQQ ${pc(m0[1])}%`, sub: why}); } }
   // 1) 장 마감 직후 알림 = 할 일
   let firstAlert = true, lastTgt = null;
   for (let i = 0; i < days.length; i++) {
@@ -639,8 +646,12 @@ function rp3Steps(st) {
     if (held) rows.push({s: "s", t: `${sym} 전량 매도`, w: `지정가 $${held.tgt.toFixed(2)}${same ? " · 그대로" : cur0 != null ? " · 고침" : ""}`, same});
     if (held) lastTgt = held.tgt;
     if (!rows.length) continue;
-    if (rows.every((r) => r.same)) { out.push({T: i + st.PA + .006, tone: "info", tag: "알림", time: kt(x.d, RP_ALERT), title: "바꿀 주문 없음", sub: `걸어 둔 매도 주문 $${held.tgt.toFixed(2)}를 그대로 둡니다`}); continue; }
-    out.push({T: i + st.PA + .006, tone: "act", tag: "할 일", time: kt(x.d, RP_ALERT), title: `${firstAlert ? "공포 신호 · " : ""}알림 · 주문 ${rows.length}건`, rows, sub: "증권 앱에 위에서부터 걸어 두면 끝입니다"});
+    if (rows.every((r) => r.same)) continue;   // 11-30 바꿀 주문이 없는 날은 멈추지 않음
+    if (firstAlert) {   // 11-30 사용자 '갑자기 공포라고 하니 와닿지 않는다' → 첫 알림 날 장중에 '얼마나 빠졌나'부터
+      const k = x.k, dd = H.qdd?.[k], fg = H.fg?.[k], vx = H.vix?.c?.[k];
+      out.push({T: i + PH.P0 + .55 * (PH.P1 - PH.P0), tone: "info", tag: "공포", focus: "chart", time: "", title: `나스닥이 크게 빠지는 중${dd != null ? ` · 고점 대비 ${pct(dd)}` : ""}`,
+        sub: `공포탐욕 ${fg != null ? Math.round(fg) : "-"}${fg != null && fg <= 25 ? "(극단적 공포)" : ""} · VIX ${vx != null ? num(vx, 1) : "-"} · 매수 조건은 장 마감 숫자로 확인합니다`}); }
+    out.push({T: i + st.PA + .006, tone: "act", tag: "알림", focus: "alert", time: kt(x.d, RP_ALERT), title: `주문 ${rows.length}건 · 지금 걸어 두기`, rows, sub: "증권 앱에 위에서부터 걸어 두면 끝입니다"});
     firstAlert = false;
   }
   // 2) 체결(저절로 됨) · 미체결
@@ -650,9 +661,9 @@ function rp3Steps(st) {
     const e0 = g.list[0], y = e0.y, d = days[e0.i].d, time = kt(d, y.m);
     if (g.kind === "q") {
       const pre = /단타 자금/.test(y.why) && y.m < 960, filled = days[e0.i].buys.some((b) => !b.after);
-      out.push({T: g.T + .03, tone: "fill", tag: "체결", time, ev: g.list, title: `QQQ ${qa(y)} ${y.side === "b" ? "매수" : "매도"}`,
+      out.push({T: g.T + .002, tone: "fill", tag: "체결", focus: "mix", time, ev: g.list, title: `QQQ ${qa(y)} ${y.side === "b" ? "매수" : "매도"}`,
         sub: /단타 자금/.test(y.why) ? (y.m >= 960 ? `시간외 · ${sym} 살 돈 마련` : `장 시작 · ${y.lim ? `추가 매수 지정가 $${y.lim.toFixed(2)}에 쓸 돈` : "단타 매수에 쓸 돈"}`) : `장 시작 · ${qWhy(y)}`});
-      if (pre && y.lim && !filled) out.push({T: e0.i + PH.P1 + .004, tone: "info", tag: "참고", time: kt(d, 960), title: "추가 매수 미체결", sub: `$${y.lim.toFixed(2)}까지 안 내려옴 · 판 QQQ ${qa(y)}는 현금으로`});
+      if (pre && y.lim && !filled) out.push({T: e0.i + PH.P1 + .004, tone: "info", tag: "참고", focus: "chart", time: kt(d, 960), title: "추가 매수 미체결", sub: `$${y.lim.toFixed(2)}까지 안 내려옴 · 판 QQQ ${qa(y)}는 현금으로`});
     } else if (g.kind === "b") {
       const lots = st.ev.filter((e) => e.kind === "b" && e.T <= g.T + 1e-9).map((e) => e.y), ln = rp2Line(lots, tp);
       const how = y.after ? "시간외" : y.t === 0 ? "장 시작 · 시가" : "장중 · 지정가";
@@ -666,52 +677,13 @@ function rp3Steps(st) {
     }
   });
   out.sort((a, b) => a.T - b.T);
-  out.forEach((s, j) => { s.n = j + 1; (s.ev || []).forEach((e) => { e.stepN = s.n; }); });
+  out.forEach((s, j) => { s.n = j + 1; });   // 11-30 차트 번호 표시는 뺌(단계 목록이 없어져 번호가 가리킬 곳이 없음)
   return out;
 }
-function rp3Card(s, k, n) {
-  if (!s) return `<div class="rs-card info"><div class="rs-top"><span class="rs-tag">준비</span></div><b class="rs-t">다음 단계를 누르면 시작합니다</b></div>`;
-  return `<div class="rs-card ${s.tone}"><div class="rs-top"><span class="rs-tag">${s.tag}</span><span>${k + 1}/${n}</span>${s.time ? `<span class="rs-time">한국 ${s.time}</span>` : ""}</div>
+function rp3Card(s) {
+  const bell = s.tone === "act" ? `<svg class="rs-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 004 0"/></svg>` : "";
+  return `<div class="rs-card ${s.tone}">${s.tag || s.time ? `<div class="rs-top">${s.tag ? `<span class="rs-tag">${bell}${s.tag}</span>` : ""}${s.time ? `<span class="rs-time">한국 ${s.time}</span>` : ""}</div>` : ""}
     <b class="rs-t">${s.title}</b>${s.rows ? `<ol class="rs-rows">${s.rows.map((r) => `<li class="${r.s === "b" ? "up" : "down"}"><b>${r.s === "b" ? "▲" : "▼"} ${r.t}</b><span>${r.w}</span></li>`).join("")}</ol>` : ""}${s.sub ? `<small class="rs-s">${s.sub}</small>` : ""}</div>`;
-}
-function rp3Render(el, o, onDone) {
-  const edu = !o || !o.rd; o = o || {};
-  let R = edu ? RP2 : el._R;
-  if (!R) { const st = rp2Build(o); if (!st) { el.innerHTML = `<div class="ed-cap">차트 자료를 불러오는 중입니다</div>`; return; } R = {st, steps: rp3Steps(st), T: 0, si: -1, target: null, auto: false, wait: 0}; if (edu) RP2 = R; else el._R = R; }
-  if (edu) el._R = R;
-  const S3 = R.steps, N = R.st.days.length, alive = () => el.isConnected && el._R === R && (!edu || RP2 === R);
-  const fin = () => { if (R.si >= S3.length - 1) { if (edu) { if (!rpDone) { rpDone = true; onDone?.(); } } else onDone?.(); } };
-  el.innerHTML = `<div class="rp rp2 rp3"><div class="rp2-h"><b id="rp2D"></b><span id="rp2C"></span></div><div class="rp2-v"><div id="rp2S"></div></div>
-    <div class="rp2-mix" id="rp2M"></div><div id="rs3C"></div>
-    <div class="rs-b"><button id="rsP" aria-label="이전 단계">‹</button><button id="rsN" class="go">다음 단계 ›</button><button id="rsA" aria-label="자동 재생"></button></div>
-    <ol class="rs-list" id="rs3L">${S3.map((s, j) => `<li data-rs="${j}" class="${s.tone}"><i>${s.n}</i><span class="rs-lt">${s.time}</span><b>${s.title}</b></li>`).join("")}</ol></div>`;
-  let lastMix = null, lastSi = -2;
-  const go = (j, anim) => { j = Math.max(-1, Math.min(S3.length - 1, j)); if (j < 0) { R.T = 0; R.si = -1; R.target = null; return; }
-    if (anim && S3[j].T > R.T) { R.target = j; } else { R.T = S3[j].T; R.si = j; R.target = null; } };
-  const draw = () => {
-    const f = rp2Frame(R.st, Math.min(R.T, N - .0001)), x = f.day;
-    $("#rp2D").innerHTML = `${edu ? ymd(x.d) : ymd(x.d).slice(5)}${o.intra ? ` <em class="rp2-src">${x.src === "5m" ? "실제 5분봉" : x.src === "60m" ? "실제 1시간봉" : "일봉 추정"}</em>` : ""}`; $("#rp2C").innerHTML = `<b>${f.ck.lab}</b> ${f.ck.sub}`;
-    $("#rp2S").innerHTML = f.svg; if (f.mix !== lastMix) { $("#rp2M").innerHTML = f.mix; lastMix = f.mix; }
-    if (R.si !== lastSi) { lastSi = R.si; $("#rs3C").innerHTML = rp3Card(S3[R.si], R.si, S3.length);
-      document.querySelectorAll("#rs3L li").forEach((li, j) => { li.classList.toggle("done", j < R.si); li.classList.toggle("on", j === R.si); });
-      const on = $("#rs3L li.on"); if (on && R.si > 0) on.scrollIntoView({block: "nearest", behavior: "smooth"});
-      $("#rsN").textContent = R.si >= S3.length - 1 ? "처음부터" : R.si < 0 ? "시작 ›" : "다음 단계 ›"; $("#rsP").disabled = R.si <= 0; fin(); }
-    $("#rsA").innerHTML = R.auto ? "❚❚" : "▶";
-  };
-  let last = performance.now();
-  const loop = (now) => {
-    if (!alive()) return;
-    const dt = Math.max(0, Math.min(.1, (now - last) / 1000)); last = now;
-    if (R.target != null) { const tg = S3[R.target].T, sp = Math.max(.9, (tg - R.T) / 1.4);   // 다음 단계까지 1.4초 안에 캔들이 흘러감
-      R.T = Math.min(tg, R.T + dt * sp); if (R.T >= tg - 1e-9) { R.si = R.target; R.target = null; R.wait = 0; } }
-    else if (R.auto) { R.wait += dt; if (R.wait > 2.6) { if (R.si >= S3.length - 1) R.auto = false; else go(R.si + 1, true); R.wait = 0; } }
-    draw(); requestAnimationFrame(loop);
-  };
-  $("#rsN").onclick = () => { R.auto = false; if (R.si >= S3.length - 1) go(-1); else go(R.si + 1, true); };
-  $("#rsP").onclick = () => { R.auto = false; go(R.si - 1, false); };
-  $("#rsA").onclick = () => { R.auto = !R.auto; R.wait = 3; if (R.auto && R.si >= S3.length - 1) go(-1); };
-  document.querySelectorAll("#rs3L li").forEach((li) => li.onclick = () => { R.auto = false; go(+li.dataset.rs, false); });
-  draw(); requestAnimationFrame(loop);
 }
 // 11-29 사용자 '회차마다 자세히 보기 — 언제 알림이 울리고 언제 사졌는지, 교육 영상처럼 캔들이 움직이고 몇 시인지(내가 따라 할 수 있나)'
 async function openRound(r) {
@@ -733,7 +705,7 @@ async function openRound(r) {
   const trend = Object.values(tg);
   const eqAt = (k) => bt.usd?.[k - B_.i0];
   $("#rdxB").innerHTML = `<div id="rdxR"></div><div class="rdx-f">과거 계산 · 시각은 실제 5분봉(최근 60일)·1시간봉(최근 2년), 그 전은 일봉 추정 · 실제 체결은 증권사에서 확인하십시오</div>`;
-  rp3Render($("#rdxR"), {rd: r, sym: S.inst, intra: INTRA, trend, mixw: bt.mixw, trades: bt.trades, eqAt});
+  rp2Render($("#rdxR"), null, {rd: r, sym: S.inst, intra: INTRA, trend, mixw: bt.mixw, trades: bt.trades, eqAt});
 }
 
 function eduLessons() {
@@ -748,7 +720,7 @@ function eduLessons() {
       art: `<div class="ed-flow"><div><em class="up">▲</em><b>$100.00</b><small>매수 체결</small></div><i>→</i><div><em class="down">▼</em><b>$${(100 * (1 + T / 100)).toFixed(2)}</b><small>바로 매도 주문</small></div></div>`},
     {h: "10거래일 안에<br>정리합니다", p: `마지막 매수일부터 <b>10거래일</b> 안에 목표가에 닿지 않으면, 그날 장 마감에 손익과 관계없이 전량 매도합니다. 레버리지는 오래 들고 있을수록 손실이 커질 수 있습니다.`,
       art: `<div class="ed-days">${Array.from({length: 10}, (_, i) => `<i style="--k:${i}" class="${i === 9 ? "end" : ""}">${i + 1}</i>`).join("")}</div><div class="ed-cap">10일째 장 마감 = 정리</div>`},
-    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +7.5%). ${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}<b>다음 단계</b>를 누를 때마다 알림 → 체결 순서로 한 장면씩 넘어갑니다. 끝까지 보십시오.`, replay: true},
+    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +7.5%). ${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}중요한 순간마다 멈추고, 그때 볼 곳만 밝게 보여 줍니다. 읽은 뒤 <b>계속</b>을 누르십시오.`, replay: true},
     {h: "평소에는<br>200일선을 따릅니다", p: `QQQ가 200일선 위로 확실히 올라서면 <b>QQQ 매수</b>, 확실히 내려가면 <b>매도 후 현금 대기</b>입니다. 공포 단타가 끝나도 <b>10거래일</b>은 현금으로 기다렸다가 QQQ를 다시 매수합니다. 이 주문도 알림으로 옵니다.`,
       art: `<div class="tour-checklist"><div style="--i:0"><b>200일선 위</b><span>QQQ 보유</span></div><div style="--i:1"><b>200일선 아래</b><span>현금 대기</span></div></div>`},
     {h: "손실도<br>날 수 있습니다", p: `과거 성적은 미래를 보장하지 않습니다.${sc ? ` 과거 공포 단타를 보유하는 동안 계좌는 최대 <b>${pct(sc.sw_acc_worst, 0)}</b>까지 평가손실이 났습니다.` : ""} 감당할 수 있는 비중으로 시작하십시오.`,
@@ -780,7 +752,7 @@ function openEdu(i = 0) {
     if (i) $("#edP").onclick = () => openEdu(i - 1);
     $("#edN").onclick = () => { if (x.replay && !rpDone && !eduReview) return; if (eduReview && i === L.length - 1) return close(); openEdu(i + 1); };
     if (x.replay) { const box = $("#rpBox"), done = () => { const b = $("#edN"); if (b && !eduReview) { b.disabled = false; b.textContent = "다음"; } };
-      rp3Render(box, null, done); }
+      rp2Render(box, done); }
   } else if (i < N) {
     const k = i - L.length, x = Q[k], picked = eduAns[k];
     el.innerHTML = `<div class="tour-inner forward">${top}<div class="tour-copy"><h1 class="ed-q">${x.q}</h1></div>

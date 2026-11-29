@@ -520,3 +520,15 @@ em.hl{font-style:normal;font-weight:700;color:var(--ink);background:linear-gradi
 .rs-list li.done i{background:#e8f3ff;border-color:#e8f3ff;color:#3182f6}.rs-list li.done b{color:#4e5968}
 .rs-list li.on i{background:#3182f6;border-color:#3182f6;color:#fff}.rs-list li.on b{color:#191f28;font-weight:800}.rs-list li.act b{}
 .rs-rows li{flex-wrap:wrap;row-gap:0}.rs-rows li span{white-space:nowrap}
+/* 11-30 멈출 때 볼 곳 하나만 밝게(나머지 흐리게) */
+.rp2 .rp2-v,.rp2 .rp2-mix,.rp2 .rp2-hold,.rp2 .rp2-h{transition:opacity .35s}
+.rp2[data-f="alert"] .rp2-v,.rp2[data-f="alert"] .rp2-mix,.rp2[data-f="alert"] .rp2-hold{opacity:.22}
+.rp2[data-f="chart"] .rp2-mix,.rp2[data-f="chart"] .rp2-hold{opacity:.3}
+.rp2[data-f="mix"] .rp2-v{opacity:.25}.rp2[data-f="mix"] .rp2-mix{background:#fff8e6;border-radius:10px;padding:6px 7px;margin-left:-7px;margin-right:-7px}
+.rp2:not([data-f="play"]) .rp2-h{opacity:.35}
+.rp2 .rp2-q{display:block;min-height:96px;margin:0 0 6px}.rp2-q .rs-card{min-height:96px}
+.rp2-idle{min-height:96px;display:grid;place-items:center;border-radius:16px;border:1px dashed #e5e8eb;color:#b0b8c1;font-size:13px}
+.rs-bell{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;vertical-align:-2px;margin-right:3px}
+.rs-card.end{background:#e8f3ff}.rs-card.end .rs-t{color:#1b64da}
+.rp2-b{grid-template-columns:1fr 1.3fr .8fr 1.1fr}
+.rs-tag{display:inline-flex;align-items:center;white-space:nowrap}
