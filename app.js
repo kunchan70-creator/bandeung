@@ -580,12 +580,14 @@ function rp3Steps(st) {
   for (let i = 0; i < days.length; i++) {
     if (rp2Sold(st, i)) break;
     const x = days[i], nx = days[i + 1], ah = x.buys.filter((y) => y.after), am = [], pm = [];
+    // 걸려 있는 매도 주문 = 지난 저녁 알림 값, 또는 장 시작 체결 때 바로 고친 값(그 외엔 아직 안 건 것)
+    st.ev.filter((e) => e.kind === "b" && e.i === i && e.y.t === 0 && !e.y.after).forEach((e) => { lastTgt = rp2Line(st.ev.filter((q) => q.kind === "b" && q.T <= e.T + 1e-9).map((q) => q.y), tp).tgt; });
     x.q.filter((y) => y.m >= 960).forEach((y) => am.push({s: "s", t: `QQQ ${qa(y)} 매도`, k: `${sym} 살 돈 · 먼저`}));
     if (ah.length) am.push({s: "b", t: `${sym} ${uS(ah)} 매수`, k: `$${(Math.floor(ah[0].px * 1.005 * 100) / 100).toFixed(2)} 이하 · ${speed(ah[0])}`});
     if (nx) {
       nx.q.filter((y) => y.m < 960).forEach((y) => { const fund = /단타 자금/.test(y.why); pm.push({s: y.side === "b" ? "b" : "s", t: `QQQ ${qa(y)} ${y.side === "b" ? "매수" : "매도"}`, k: fund ? `장 시작 시가 · ${sym} 살 돈` : `장 시작 · ${qWhy(y)}`}); });
       const held = rp2Line(st.ev.filter((e) => e.kind === "b" && e.i <= i).map((e) => e.y), tp);
-      const pv = rp2Line(st.ev.filter((e) => e.kind === "b" && e.eff < i + 1 + PH.P0 * .4).map((e) => e.y), tp), cur0 = pv ? pv.tgt : lastTgt;
+      const cur0 = lastTgt;
       if (held && !(cur0 != null && Math.abs(held.tgt - cur0) < .005)) pm.push({s: "s", t: `${sym} 전량 매도`, k: `QQQ ≈${q$(rpToQ(st, held.tgt, i))}까지 오르면 · $${held.tgt.toFixed(2)}${cur0 != null ? " · 고침" : ""}`});
       if (held) lastTgt = held.tgt;
       const nb = nx.buys.filter((y) => !y.after)[0], limV = (s_) => parseFloat(String(s_).replace(/[^\d.]/g, "")) || null;
@@ -779,7 +781,7 @@ function sessDay(ds) {   // 거래일 ds 하루: 전날 20:00 ET ~ 그날 20:00 
   segs.push({k: "pre", n: "프리마켓", a: etMs(ds, 4, 0), b: etMs(ds, 9, 30)}, {k: "reg", n: "정규장", a: etMs(ds, 9, 30), b: etMs(ds, ch, 0)},
             {k: "aft", n: "애프터마켓", a: etMs(ds, ch, 0), b: etMs(ds, early ? 17 : 20, 0)});
   return {ds, early, segs, reg: segs.find((x) => x.k === "reg"), w0: etMs(pv, 20, 0), w1: etMs(ds, 20, 0),
-          alarms: [{n: "개장 전 알림", sub: "걸 주문이 있을 때", t: etMs(ds, 7, 0)}, {n: "마감 후 알림", sub: "새 주문이 생겼을 때", t: etMs(ds, 16, 20), from: true}]};
+          alarms: [{n: "저녁 알림", sub: "오늘 밤 정규장 주문", t: etMs(ds, 7, 0)}, {n: "아침 알림", sub: "지금 애프터마켓 주문", t: etMs(ds, 16, 20), from: true}]};
 }
 function sessFrom(now, cond) { let ds = etParts(now).ds; for (let i = 0; i < 14; i++, ds = dayAdd(ds, 1)) { if (!isSess(ds)) continue; const x = sessDay(ds); if (cond(x)) return x; } return null; }
 const kIso = (ms) => new Date(ms + 9 * 3600e3).toISOString();
@@ -1779,7 +1781,7 @@ const ALV_GUIDE = `<b>안드로이드</b> 설정 → 애플리케이션 → 피�
 폰이 <b>무음·진동 모드</b>일 때는 어떤 웹 알림도 소리를 낼 수 없습니다(전화·알람 앱만 가능). 다만 깨어날 필요는 거의 없습니다: 알림은 장 마감 직후(한국 06:05 무렵, 서머타임 05:05) 오고, 시간외 매수는 한국 10:00(서머타임 09:00)까지, 나머지 주문은 그날 밤 장 시작 전까지 걸면 됩니다.`;
 function openBell() {
   const now = Date.now(), M = sessFrom(now, (x) => now < x.reg.b), on = PUSHST === "on";
-  const when = M ? [["개장 전", "걸 주문이 있을 때", kHM(M.alarms[0].t)], ["마감 후", "새 주문이 생겼을 때", kHM(M.alarms[1].t) + "부터"], ["장중", "주문가에 닿았을 때", ""]] : [];
+  const when = M ? [["저녁", "오늘 밤 정규장 주문(바뀐 것만)", kHM(M.alarms[0].t)], ["아침", "지금 애프터마켓 주문(있을 때만)", kHM(M.alarms[1].t) + "부터"]] : [];   // 11-30 알림 두 번으로 나눔(pushalert)
   sheet(`<div class="pk-t">알림</div>
     <div class="bl-st"><span>이 기기</span><b class="${on ? "on" : ""}">${pushWord() || "확인 중"}</b></div>
     <div class="bl">${when.map(([a, b, c]) => `<div><b>${a}</b><span>${b}</span><em>${c}</em></div>`).join("")}</div>
