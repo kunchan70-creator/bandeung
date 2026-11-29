@@ -35,7 +35,7 @@ function load(d) { try { return Object.assign({}, d, JSON.parse(localStorage.get
 (() => { const q = new URLSearchParams(location.search); if (q.get("tab")) S.tab = q.get("tab"); if (q.get("prof")) S.prof = q.get("prof"); })();   // 미리보기·캡처용 주소 지정
 // 11-28 알림 v2: 폰(sw.js)이 알림 글을 '내 종목·한 묶음 비중'으로 만들도록 설정을 캐시에 같이 둠(서비스 워커는 localStorage 를 못 읽음)
 let _setKey = "";
-function saveSet() { const v = JSON.stringify({inst: S.inst, lot: Number(S.lot)}); if (v === _setKey) return; _setKey = v; try { caches.open("bd-set").then((c) => c.put("./__set", new Response(v))).catch(() => {}); } catch (e) {} }
+function saveSet() { const v = JSON.stringify({inst: S.inst, lot: Number(S.lot), lv: S.alv || "n"}); if (v === _setKey) return; _setKey = v; try { caches.open("bd-set").then((c) => c.put("./__set", new Response(v))).catch(() => {}); } catch (e) {} }
 function save() { try { localStorage.setItem("ui3", JSON.stringify(S)); } catch (e) {} saveSet(); window.Android?.setSelection?.(S.prof,S.inst); }
 saveSet();
 const $ = (s) => document.querySelector(s);
@@ -406,6 +406,13 @@ function rp2Clock(st, T) {
   return {i, p, t: 1, lab: "밤", sub: "다음 장을 기다립니다"};
 }
 function rp2Sold(st, i) { const sx = st.ev.find((e) => e.kind === "s"); return !!sx && sx.i <= i; }
+// 다음 날 매수 지정가: 장중 체결 = 체결가, 시가 체결(지정가보다 낮게 출발) = 걸었던 지정가(종가 지정가 = 전일 종가, RSI 지정가 = QQQ 환산가를 배수만큼)
+function rp2Lim(nb, x, sym) {
+  if (nb.t > 0) return ` $${nb.px.toFixed(2)}`;
+  if (/종가 지정가/.test(nb.how)) return ` $${x.c.toFixed(2)}`;
+  const s = nb.sig || {}, q30 = s.qqq_rsi30 || s.qqq_rsi26, lev = {QQQ: 1, QLD: 2, TQQQ: 3}[sym] || 1;
+  return q30 && s.qqq ? ` $${(Math.floor(x.c * (1 + lev * (q30 / s.qqq - 1)) * 100) / 100).toFixed(2)}` : "";
+}
 // 그날 장 마감 직후 피어바이 알림에 오는 줄(시간외 매수 · 다음 날 QQQ 주문 · 다음 날 매수 지정가 · 매도 주문)
 function rp2AlertRows(st, i) {
   const {days, tp, sym} = st, x = days[i], nx = days[i + 1], rows = [], unit = (y) => (y.half ? "반 묶음" : "한 묶음");
@@ -414,7 +421,7 @@ function rp2AlertRows(st, i) {
   if (ah.length) rows.push(`<b class="up">▲ ${sym} 시간외 매수 $${ah[0].px.toFixed(2)} 부근</b> · ${unit(ah[0])}${ah.length > 1 ? ` ×${ah.length}` : ""}`);
   (nx?.q || []).forEach((y) => rows.push(`<b>◆ ${y.sym} 장 시작 ${y.side === "b" ? "매수" : "매도"}</b> · ${qWhy(y)}`));
   const nb = nx ? nx.buys.filter((y) => !y.after)[0] : null;
-  if (nb) rows.push(`<b class="up">▲ ${sym} 매수 지정가${nb.t === 0 ? (/종가 지정가/.test(nb.how) ? ` $${x.c.toFixed(2)}` : "") : ` $${nb.px.toFixed(2)}`}</b> · ${unit(nb)}`);
+  if (nb) rows.push(`<b class="up">▲ ${sym} 매수 지정가${rp2Lim(nb, x, sym)}</b> · ${unit(nb)}`);
   const held = rp2Line(st.ev.filter((e) => e.kind === "b" && e.i <= i).map((e) => e.y), tp);
   if (held) rows.push(`<b class="down">▼ ${sym} 매도 주문 $${held.tgt.toFixed(2)}</b>`);
   return rows;
@@ -488,14 +495,14 @@ function rp2Stops(st) {   // 11-28 사용자 '속도가 빨라 이해가 어렵�
     const rows = rp2AlertRows(st, i); if (!rows.length) continue;
     const x = days[i], nx = days[i + 1], ah = x.buys.filter((y) => y.after), nb = nx ? nx.buys.filter((y) => !y.after)[0] : null, held = rp2Line(st.ev.filter((e) => e.kind === "b" && e.i <= i).map((e) => e.y), tp);
     const parts = [];
-    if (ah.length) parts.push(`오늘 마감 숫자로 매수 조건이 맞아 <b class="up">지금 시간외에서 ${sym}을 매수</b>합니다(종가 부근 지정가)`);
+    if (ah.length) parts.push(`오늘 마감 숫자로 매수 조건이 맞아 <b class="up">지금 시간외에서 ${sym}를 매수</b>합니다(종가 부근 지정가)`);
     (nx?.q || []).forEach((y) => parts.push(`내일 장 시작에 <b>QQQ ${y.side === "b" ? "매수" : "매도"}</b>(${qWhy(y)})`));
-    if (nb) parts.push(`내일 쓸 <b class="up">${sym} 매수 지정가</b>`);
+    if (nb) parts.push(`내일 쓸 <b class="up">${sym} 매수 지정가${rp2Lim(nb, x, sym)}</b>`);
     if (held) parts.push(`<b class="down">매도 주문 $${held.tgt.toFixed(2)}</b>`);
     out.push({T: i + st.PA + .006, cap: `<b>${tBoth(x.d, RP_ALERT)}</b> 장 마감 직후 피어바이 알림이 옵니다. ${parts.join(", ")}. 증권 앱에 그대로 걸어 두면 장중에 지켜볼 필요가 없습니다.`});
   }
   const groups = []; st.ev.forEach((e) => { const g = groups.at(-1); if (g && g.kind === e.kind && e.kind === "b" && Math.abs(g.T - e.T) < 1e-6) g.list.push(e); else groups.push({kind: e.kind, T: e.T, list: [e]}); });
-  let prevLn = null;
+  let prevLn = null, firstLn = null;
   groups.forEach((g) => {
     const e0 = g.list[0], d = days[e0.i].d, when = `<b>${tBoth(d, e0.y.m)}</b> `;
     if (g.kind === "q") out.push({T: g.T + .03, cap: `${when}장이 열리며 <b>QQQ ${e0.y.side === "b" ? "매수" : "매도"}</b> 체결. ${qLong(e0.y)}`});
@@ -505,12 +512,12 @@ function rp2Stops(st) {   // 11-28 사용자 '속도가 빨라 이해가 어렵�
       const how = y0.after ? `시간외에서 <b>종가 부근 ${px}</b>에 ${n > 1 ? `${n}번 ` : ""}매수 체결(${unit(y0)}${n > 1 ? "씩" : ""}).`
         : y0.t === 0 ? `장이 열리자 가격이 이미 지정가보다 낮아 <b>시가 ${px}</b>에 바로 매수 체결(${unit(y0)}${n > 1 ? ` ×${n}` : ""}).`
         : `가격이 내려와 미리 걸어 둔 <b>지정가 ${px}</b>에 매수 체결(${unit(y0)}${n > 1 ? ` ×${n}` : ""}). 자는 동안 체결돼도 괜찮습니다.`;
-      const fix = prevLn ? `<b class="down">매도 주문을 $${prevLn.tgt.toFixed(2)} → $${ln.tgt.toFixed(2)}</b>로 고칩니다` : `<b class="down">평균 단가 +${(tp * 100).toFixed(1)}%인 $${ln.tgt.toFixed(2)}에 매도 주문</b>을 겁니다`;
+      const fix = prevLn ? `매도 주문 가격을 고칩니다(<b class="down">$${prevLn.tgt.toFixed(2)} → $${ln.tgt.toFixed(2)}</b>)` : `<b class="down">평균 단가 +${(tp * 100).toFixed(1)}%인 $${ln.tgt.toFixed(2)}에 매도 주문</b>을 겁니다`;
       const whenFix = y0.after ? `알림에 온 대로 다음 장에 ${fix}.` : y0.t === 0 ? `같은 날 반등에 대비해 바로 ${fix}.` : `${fix}. 지금이 아니라 <b>오늘 장 마감 뒤 피어바이 알림</b>을 받고 하면 됩니다. 밤새 지켜볼 필요가 없습니다.`;
       out.push({T: g.T + .075, cap: `${when}${how} 보유 ${+u.toFixed(1)}묶음 · <b>평균 단가 $${ln.avg.toFixed(2)}</b>. ${whenFix}`});
-      prevLn = ln;
+      prevLn = ln; if (!firstLn) firstLn = ln;
     } else { const y = e0.y, how = /기한/.test(y.why) ? `보유 기한이 끝나 <b class="down">장 마감에 $${y.px.toFixed(2)}로 전량 매도</b>했습니다.` : y.t === 0 ? `장이 열리자 시가가 매도 주문보다 높아 <b class="down">시가 $${y.px.toFixed(2)}에 전량 체결</b>됐습니다.` : `반등하며 걸어 둔 <b class="down">매도 주문 $${y.px.toFixed(2)}</b>에 전량 체결됐습니다.`;
-      out.push({T: g.T + .075, cap: `${when}${how} 이 거래 <b class="${cls(st.rd.ret)}">${pct(st.rd.ret)}</b>.${prevLn && groups.filter((z) => z.kind === "b").length > 1 && st.rd.ret > 0 ? " 평균 단가를 낮추며 매도 주문을 고쳐 둔 덕분에, 낮은 곳에서 조금만 반등해도 빠져나왔습니다." : ""}`}); }
+      out.push({T: g.T + .075, cap: `${when}${how} 이 거래 <b class="${cls(st.rd.ret)}">${pct(st.rd.ret)}</b>.${prevLn && firstLn && prevLn.tgt < firstLn.tgt - .005 && st.rd.ret > 0 ? " 평균 단가를 낮추며 매도 주문을 고쳐 둔 덕분에, 낮은 곳에서 조금만 반등해도 빠져나왔습니다." : ""}`}); }
   });
   return out.sort((a, b) => a.T - b.T);
 }
@@ -527,7 +534,7 @@ function rp2Render(el, onDone, o) {
   const seek = (T) => { R.T = T; R.si = R.stops.findIndex((s) => s.T > T + 1e-6); if (R.si < 0) R.si = R.stops.length; R.cap = ""; };
   const draw = () => {
     const f = rp2Frame(R.st, Math.min(R.T, N - .0001)), x = f.day;
-    $("#rp2D").innerHTML = `${ymd(x.d)}${o ? ` <em class="rp2-src">${x.src === "5m" ? "실제 5분봉" : x.src === "60m" ? "실제 1시간봉" : "일봉 추정"}</em>` : ""}`; $("#rp2C").innerHTML = `<b>${f.ck.lab}</b> ${f.ck.sub}`;
+    $("#rp2D").innerHTML = `${o ? ymd(x.d).slice(5) : ymd(x.d)}${o ? ` <em class="rp2-src">${x.src === "5m" ? "실제 5분봉" : x.src === "60m" ? "실제 1시간봉" : "일봉 추정"}</em>` : ""}`; $("#rp2C").innerHTML = `<b>${f.ck.lab}</b> ${f.ck.sub}`;
     $("#rp2S").innerHTML = f.svg; if (f.note !== lastNote) { $("#rp2N").innerHTML = f.note; lastNote = f.note; } $("#rp2B").innerHTML = f.box;
     $("#rp2U").innerHTML = f.sold ? `<b class="up">거래 종료</b> · 다음 공포까지 기다립니다` : f.units ? `보유 <b>${+f.units.toFixed(1)}묶음</b>${f.cur ? ` · 평단 $${f.cur.avg.toFixed(2)}` : ""}` : "보유 없음 · 공포를 기다립니다";
     const cap = R.cap || (R.T >= N - .001 ? `<b>재생이 끝났습니다.</b> 알림 → 지정가 체결 → 평균 단가와 매도 주문 낮추기 → 반등에 매도, 이 순서가 전부입니다.` : "");
@@ -1680,17 +1687,28 @@ async function pushOff() {
   await updateBell();
 }
 async function updateBell() { PUSHST = await pushState().catch(() => "no"); pageAgain(); maybeEntry(); }
+// 11-29 사용자 '알림이 강해야 하는 때도 있다 · 사람이 정하게 · 소리 · 무음/진동에도': 세기 3단(sw.js LV 와 같음) + 폰 설정 안내(웹 알림은 무음 모드를 넘을 수 없음 — 사실대로)
+const ALV_T = {n: "폰 기본 알림음 한 번 · 짧은 진동", s: "주문이 있을 때 긴 진동을 여러 번 · 누를 때까지 화면에 남습니다", q: "소리·진동 없이 알림 목록에만 남깁니다"};
+const ALV_OPT = (lv) => lv === "q" ? {silent: true} : lv === "s" ? {requireInteraction: true, renotify: true, vibrate: [700, 250, 700, 250, 1000, 400, 1000, 400, 1000]} : {vibrate: [200, 100, 200]};
+const ALV_GUIDE = `<b>안드로이드</b> 설정 → 애플리케이션 → 피어바이(설치하지 않았다면 Chrome) → 알림 → fearbuy.pages.dev 에서 <b>알림음</b>을 고르고 <b>방해 금지 모드 예외</b>(삼성: '방해 금지 중에도 알림 허용')를 켜면 방해 금지 중에도 울립니다.<br>
+<b>아이폰</b> 설정 → 알림 → 피어바이에서 소리·배너를 고릅니다.<br>
+폰이 <b>무음·진동 모드</b>일 때는 어떤 웹 알림도 소리를 낼 수 없습니다(전화·알람 앱만 가능). 다만 깨어날 필요는 거의 없습니다: 알림은 장 마감 직후(한국 06:05 무렵, 서머타임 05:05) 오고, 시간외 매수는 한국 10:00(서머타임 09:00)까지, 나머지 주문은 그날 밤 장 시작 전까지 걸면 됩니다.`;
 function openBell() {
   const now = Date.now(), M = sessFrom(now, (x) => now < x.reg.b), on = PUSHST === "on";
   const when = M ? [["개장 전", "걸 주문이 있을 때", kHM(M.alarms[0].t)], ["마감 후", "새 주문이 생겼을 때", kHM(M.alarms[1].t) + "부터"], ["장중", "주문가에 닿았을 때", ""]] : [];
   sheet(`<div class="pk-t">알림</div>
     <div class="bl-st"><span>이 기기</span><b class="${on ? "on" : ""}">${pushWord() || "확인 중"}</b></div>
     <div class="bl">${when.map(([a, b, c]) => `<div><b>${a}</b><span>${b}</span><em>${c}</em></div>`).join("")}</div>
+    ${on ? `<div class="bl-lv"><div class="bl-lh">알림 세기</div>${seg([["n", "기본"], ["s", "강하게"], ["q", "조용히"]], S.alv || "n", "alv", "sm")}<small id="alvT">${ALV_T[S.alv || "n"]}</small>
+      <button class="btn ghost" id="bTest">이 기기에 시험 알림</button>
+      <details class="bl-g"><summary>알림음 바꾸기 · 방해 금지 중에도 울리게</summary><p>${ALV_GUIDE}</p></details></div>` : ""}
     ${IOS && !STANDALONE && !on ? IOS_STEPS : ""}
     ${!WEB ? "" : on ? `<button class="btn ghost" id="bOff">알림 끄기</button>` : IOS && !STANDALONE ? "" : `<button class="btn blue" id="bOn">${eduOn() ? "알림 받기" : "교육 받고 알림 받기"}</button>`}
     <div class="pk-f" id="bMsg"></div>`, (close) => {
     if ($("#bOn")) $("#bOn").onclick = async () => { const m = await pushOn(); if (m === "edu") return; if (m) $("#bMsg").textContent = m; else close(); };
     if ($("#bOff")) $("#bOff").onclick = async () => { await pushOff(); close(); };
+    bindSeg("alv", (v) => { S.alv = v; save(); saveSet(); document.querySelectorAll("[data-alv]").forEach((b) => b.classList.toggle("on", b.dataset.alv === v)); $("#alvT").textContent = ALV_T[v]; });
+    if ($("#bTest")) $("#bTest").onclick = () => navigator.serviceWorker.ready.then((r) => r.showNotification("피어바이 · 시험 알림", Object.assign({body: `알림 세기: ${({n: "기본", s: "강하게", q: "조용히"})[S.alv || "n"]}\n실제 주문 알림은 이렇게 옵니다`, icon: "icons/icon-192.png", badge: "icons/badge-96.png", tag: "bd-test", data: {url: "./?tab=todo"}}, ALV_OPT(S.alv)))).then(() => { $("#bMsg").textContent = "이 기기에만 시험 알림을 보냈습니다"; }).catch(() => { $("#bMsg").textContent = "시험 알림을 띄우지 못했습니다. 폰 설정에서 알림 허용을 확인하십시오"; });
   });
 }
 // 진입 창: force = 전체 탭 '앱 설치'에서 직접 열 때
