@@ -1106,7 +1106,9 @@ function todo() {
   let buyingCash = cashText && Number.isFinite(cash) && cash >= 0 ? cash : null;
   const hold = (plan.hold || []).length > 0;
   const currentAfter = (plan.after || []).filter((o) => Date.parse(o.expires_at) > Date.now());
-  const os = [...currentAfter, ...(plan.swing || []), ...(plan.alloc || [])].filter((o) => o.qty > 0);
+  // 11-29 사용자 'QQQ 매도가 먼저고 TQQQ 매수가 나중인데 매수가 먼저 뜬다(그날만이 아니라 전부)' → 실행 순서대로: 지금 시간외 → 장 시작 매도(자금 마련·200일선·대기 자금) → 단타 매도 주문 → 매수 → 장 마감 매도
+  const ordRank = (o) => o.expires_at ? 0 : o.side === "sell" && (o.how === "단타 자금 마련" || (plan.alloc || []).includes(o)) ? 1 : o.how === "보유기한" ? 5 : o.side === "sell" ? 2 : (plan.alloc || []).includes(o) ? 4 : 3;
+  const os = [...currentAfter, ...(plan.swing || []), ...(plan.alloc || [])].filter((o) => o.qty > 0).map((o, i) => [o, i]).sort((p, q) => ordRank(p[0]) - ordRank(q[0]) || p[1] - q[1]).map((x) => x[0]);
   // 11-27 밤 사용자 '알림을 누르면 자료를 보고 판단할 화면으로' → 할 일 맨 위에 근거 카드(공포·탐욕 · 조건 n/4 · 과거 같은 매수 성적 · 차트 바로 가기)
   const sgw = plan.signals || {}, fgw = sgw.fg, roomw = sgw.room ?? (sgw.max_regular_lots || 5), nmw = [sgw.fear, sgw.band, sgw.rsi == null ? null : sgw.rsi < 30, roomw > 0].filter((c) => c === true).length;
   const scw = H?.bt?.assume?.score?.krw?.B; if (!H) needHist(() => S.tab === "todo" && render());
@@ -1114,7 +1116,7 @@ function todo() {
       <div><small>매수 조건</small><b>${nmw}/4</b></div><div><small>과거 같은 매수</small><b>${scw ? `${Math.round(scw.sw_n * scw.sw_win)}/${scw.sw_n}` : "…"}</b></div></div>
     <div class="tw-s">${scw ? `과거 공포 단타 ${scw.sw_n}번 중 ${Math.round(scw.sw_n * scw.sw_win)}번 수익 · 평균 ${pct(scw.sw_avg)}` : "과거 성과를 불러오는 중입니다"}</div>
     <div class="tw-b"><button data-twg="signal">조건 자세히</button><button data-twg="log">차트로 확인</button></div></div>`;
-  let html = whyCard + `<div class="card td-h"><div><div class="title">주문 ${os.length}건</div><div class="t2">${D.next_session ? openKst(D.next_session) + " 개장" : "다음 개장 확인 중"} · ${ymd(D.last_close).slice(5)} 종가 기준</div></div>
+  let html = whyCard + `<div class="card td-h"><div><div class="title">주문 ${os.length}건</div>${os.length > 1 ? `<div class="t2">번호 순서대로 거십시오 · 매도가 먼저입니다</div>` : ""}<div class="t2">${D.next_session ? openKst(D.next_session) + " 개장" : "다음 개장 확인 중"} · ${ymd(D.last_close).slice(5)} 종가 기준</div></div>
     <button class="td-amt" id="orderSize"><small>수량 기준</small>${f ? won(myAmt()) : "가상 계좌"}<svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg></button></div>`;
   if (hold) html += `<div class="card"><div class="alert" style="margin:0"><b>주문 보류</b><br>${esc(plan.hold.join(" · "))}</div></div>`;
   if (!os.length) html += `<div class="card td-empty"><div class="title">예정된 주문이 없습니다</div><div class="t2">장 마감 뒤 새 주문이 생기면 알림이 옵니다</div>${WEB && PUSHST === "off" ? `<button class="btn blue" id="todoPush">알림 받기</button>` : ""}</div>`;
@@ -1125,7 +1127,7 @@ function todo() {
     if (buy && f && buyingCash !== null && unit > 0) buyingCash = Math.max(0, buyingCash - mine * unit);
     const px = o.limit ? o.limit.toFixed(2) : null;
     const when = `${ymd(o.session).slice(5)}${o.expires_at ? " 오늘" : ""} · ${esc(o.until)}`;
-    html += `<div class="card tk ${o.side}"><div class="tk-h"><span class="badge ${buy ? "b" : "s"}">${buy ? "매수" : "매도"}</span><b>${esc(o.symbol)}</b><span class="tk-w">${esc(title.match(/\((.+)\)$/)?.[1] || title.replace(/ 매도$/, ""))}</span></div>
+    html += `<div class="card tk ${o.side}"><div class="tk-h">${os.length > 1 ? `<span class="tk-n">${i + 1}</span>` : ""}<span class="badge ${buy ? "b" : "s"}">${buy ? "매수" : "매도"}</span><b>${esc(o.symbol)}</b><span class="tk-w">${esc(title.match(/\((.+)\)$/)?.[1] || title.replace(/ 매도$/, ""))}</span></div>
       <div class="tk-g">
         <div><span>주문 유형</span><b>${o.limit ? "지정가" : "시장가"}</b></div>
         <div><span>가격</span>${px ? `<b class="tk-big">$${px}</b><button class="tk-cp" data-cp="${px}" data-cl="가격" aria-label="가격 복사">${CP}</button>` : `<b>${o.how === "단타 자금 마련" ? "시가" : "장 마감 전"}</b>`}</div>
