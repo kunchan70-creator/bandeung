@@ -185,8 +185,8 @@ function openGuide() {
 const TOUR = [
   {title: "공포 구간에만 매수하고<br>반등에 매도합니다", desc: "나스닥이 크게 하락한 날의 주문을 매일 계산합니다.", art: () => {
     const sc = H?.bt?.assume?.score?.krw?.B, b = H ? jstats(vals("assume", "B", "krw")) : null, q = H ? jstats(vals("assume", "qqq", "krw")) : null;
-    return `<div class="tour-stat"><small>2000년부터 공포 단타</small><b>${sc ? `${sc.sw_n}번 중 ${Math.round(sc.sw_n * sc.sw_win)}번 수익` : "…"}</b>
-      <div class="tour-vs"><span><small>1억 원 투자</small><em style="color:#6d5df6">${b ? eokTxt(b.mult) : "…"}</em></span><span><small>QQQ 보유</small><em>${q ? eokTxt(q.mult) : "…"}</em></span></div><small>원화·세후 · 과거 계산</small></div>`; }},
+    return `<div class="tour-stat"><small>2000년부터 공포 단타</small><b>${sc ? `<span data-cnt="${sc.sw_n}">0</span>번 중 <span data-cnt="${Math.round(sc.sw_n * sc.sw_win)}">0</span>번 수익` : "…"}</b>
+      <div class="tour-vs"><span><small>1억 원 투자</small><em style="color:#6d5df6">${b ? `<span data-eok="${b.mult}">0</span>` : "…"}</em></span><span><small>QQQ 보유</small><em>${q ? `<span data-eok="${q.mult}">0</span>` : "…"}</em></span></div><small>원화·세후 · 과거 계산</small></div>`; }},
   {title: "평소에는 추세를,<br>공포에는 반등을", desc: "판단은 장 마감 숫자로만 합니다.", art: () => `<div class="tour-checklist"><div style="--i:0"><b>200일선 위</b><span>QQQ 보유</span></div><div style="--i:1"><b>200일선 아래</b><span>현금으로 대기</span></div><div style="--i:2"><b>공포 + 급락</b><span>${S.inst} 매수 · +${TGT()}% 매도</span></div></div>`},
   {title: "단타 종목을<br>고르십시오", desc: "배수가 클수록 수익도 손실도 커집니다. 나중에 머리글에서 바꿀 수 있습니다.", art: () => `<div class="tour-options">${Object.entries(PRODUCTS).map(([s, p], i) => `<button data-tour-product="${s}" class="${S.inst === s ? "selected" : ""}" style="--i:${i};--accent:#3182f6"><b>${s}</b><span>${p.title} · 목표 +${p.target}%</span></button>`).join("")}</div>`},
 ];
@@ -195,6 +195,14 @@ let tourPage = -1, tourNo = false;
 const TOUR_V = 2;   // 11-27 밤: 이야기는 따로 한 화면(story), 처음 안내는 3장 그대로
 const tourShown = () => { try { return !!sessionStorage.getItem("tourShown"); } catch (e) { return false; } };
 const tourDue = () => (S.tourV || 0) < TOUR_V && !tourShown();
+// 11-28 숫자가 0에서 올라가는 효과(첫 장 성적 등). 1.2초
+function countUp(root) {
+  const els = [...root.querySelectorAll("[data-cnt],[data-eok]")]; if (!els.length) return; const t0 = performance.now();
+  const step = (now) => { const u = Math.min(1, (now - t0) / 1200), e = 1 - Math.pow(1 - u, 3);
+    els.forEach((x) => { if (!x.isConnected) return; if (x.dataset.cnt != null) x.textContent = Math.round(+x.dataset.cnt * e).toLocaleString(); else x.textContent = eokTxt(Math.max(.0001, 1 + (+x.dataset.eok - 1) * e)); });
+    if (u < 1 && els.some((x) => x.isConnected)) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
 function openTour(step=0,restart=false) {
   const i=Math.max(0,Math.min(TOUR.length-1,step)), direction=i<tourPage&&!restart?"back":"forward";
   tourPage=i;
@@ -206,6 +214,7 @@ function openTour(step=0,restart=false) {
   <div class="tour-copy"><h1>${x.title}</h1><p>${x.desc}</p></div><div class="tour-art">${x.art()}</div>
   <label class="tour-no"><input type="checkbox" id="tourNo" ${tourNo?"checked":""}>다시 보지 않기</label><div class="tour-nav">${i?'<button id="tourPrev">이전</button>':''}<button class="btn" id="tourNext">${i===TOUR.length-1?'시작하기':'다음'}</button></div></div>`;
   if(!H)needHist(()=>{if(tourPage===i)openTour(i,true);});
+  countUp(el);
   $("#tourNo").onchange=(e)=>{tourNo=e.target.checked;};
   $("#tourSkip").onclick=finish;
   $("#tourNext").onclick=i===TOUR.length-1?finish:()=>openTour(i+1);
@@ -323,9 +332,134 @@ function rpRender(el, onDone) {
   $("#rpN").onclick = () => { RP.u = last ? 0 : u + 1; rpRender(el, onDone); if (u + 1 === st.days.length - 1) onDone?.(); };
   if (last) onDone?.();
 }
+// ── 11-28 사용자 '하루하루 넘어가기만 한다 → 캔들이 위아래로 움직이며 시간이 흐르고, 폰 알림이 울리고, 체결되고, 평단선이 내려가는 게 보이게' → 장중 재생 v2 ──
+// 하루 = 장 전(주문 걸어 둠) → 장중(9:30~16:00, 캔들이 실제 시가→저가/고가→종가로 움직임) → 장 마감 후(시간외 매수·다음 날 주문 알림)
+let RP2 = null, rpDone = false;
+function rp2Build() {
+  const rd = H?.bt?.assume?.acc?.B?.rounds?.find((r) => r.buys[0].d === RP_FIRST); if (!rd) return null;
+  const px = H.px.TQQQ, d = H.dates, i0 = d.indexOf(RP_FIRST), i1 = d.indexOf(rd.sell.d); if (i0 < 0 || i1 < 0) return null;
+  const a = i0 - 2, b = Math.min(d.length - 1, i1 + 1), tp = PRODUCTS.TQQQ.target / 100;
+  const cross = (path, X, upward) => {
+    for (let j = 1; j < path.length; j++) { const [t0, p0] = path[j - 1], [t1, p1] = path[j];
+      if (upward ? p0 >= X : p0 <= X) return t0;
+      if ((p0 - X) * (p1 - X) <= 0 && p1 !== p0) return t0 + (X - p0) / (p1 - p0) * (t1 - t0); }
+    return 1; };
+  const days = [];
+  for (let k = a; k <= b; k++) {
+    const o = px.o[k], h = px.h[k], l = px.l[k], c = px.c[k], up = c >= o;
+    const path = up ? [[0, o], [.3, l], [.72, h], [1, c]] : [[0, o], [.3, h], [.72, l], [1, c]];
+    const buys = rd.buys.filter((x) => x.d === d[k]).map((x) => { const after = /마감|급락|예비/.test(x.how);
+      return {...x, half: (x.sig?.w ?? .2) < .15, after, t: after ? 1 : x.px >= o - 1e-9 ? 0 : cross(path, x.px, false)}; });
+    const sell = rd.sell.d === d[k] ? {...rd.sell, t: rd.sell.px <= o + 1e-9 ? 0 : cross(path, rd.sell.px, true)} : null;
+    days.push({k, d: d[k], o, h, l, c, path, buys, sell});
+  }
+  const PH0 = .12, PH1 = .82, ph = (t, after) => after ? .87 : PH0 + t * (PH1 - PH0);
+  const ev = [];   // 시각순 사건(절대 시각 = 날 번호 + 하루 안 위치)
+  days.forEach((x, i) => { x.buys.forEach((y) => ev.push({T: i + ph(y.t, y.after), kind: "b", y, i})); if (x.sell) ev.push({T: i + ph(x.sell.t, false), kind: "s", y: x.sell, i}); });
+  ev.sort((p, q) => p.T - q.T);
+  return {rd, a, b, days, tp, ev, PH0, PH1};
+}
+function rp2Line(L, tp) { if (!L.length) return null; const p = L.map((x) => x.px), avg = p.length / p.reduce((z, v) => z + 1 / v, 0), top = Math.max(...p); return {avg, tgt: Math.round((top > p[0] ? top : avg) * (1 + tp) * 100) / 100}; }
+function rp2Clock(st, T) {
+  T = Math.max(0, T); const i = Math.min(st.days.length - 1, Math.floor(T)), p = T - i, x = st.days[i];
+  if (p < st.PH0) return {i, p, t: 0, lab: "장 시작 전", sub: "걸어 둔 주문 대기"};
+  if (p < st.PH1) { const t = (p - st.PH0) / (st.PH1 - st.PH0), m = 570 + Math.round(t * 390); return {i, p, t, lab: `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`, sub: "뉴욕 정규장"}; }
+  return {i, p, t: 1, lab: "장 마감 후", sub: "시간외 · 다음 날 주문 알림"};
+}
+function rp2Frame(st, T) {
+  const {days, tp} = st, n = days.length, W = 340, Hh = 196, pl = 6, pr = 52, cw = (W - pl - pr) / n, ck = rp2Clock(st, T);
+  const done = st.ev.filter((e) => e.T <= T), lots = done.filter((e) => e.kind === "b").map((e) => e.y), sold = done.some((e) => e.kind === "s");
+  // 평단·매도 주문선: 마지막 체결 묶음 직전 → 지금으로 0.06일 동안 미끄러지듯
+  const cur = sold ? null : rp2Line(lots, tp), lastB = done.filter((e) => e.kind === "b").at(-1);
+  let shown = cur;
+  if (cur && lastB) { const before = lots.filter((y) => !(done.find((e) => e.y === y).T >= lastB.T - 1e-9)), prev = rp2Line(before, tp), f = Math.min(1, (T - lastB.T) / .06);
+    if (prev) shown = {avg: prev.avg + (cur.avg - prev.avg) * f, tgt: prev.tgt + (cur.tgt - prev.tgt) * f}; }
+  let lo = Infinity, hi = -Infinity; days.forEach((x) => { lo = Math.min(lo, x.l); hi = Math.max(hi, x.h); });
+  st.ev.forEach((e) => { if (e.kind === "b") { const ln = rp2Line(st.ev.filter((q) => q.kind === "b" && q.T <= e.T).map((q) => q.y), tp); hi = Math.max(hi, ln.tgt); } });
+  const pad = (hi - lo) * .07; lo -= pad; hi += pad;
+  const Y = (v) => 6 + (hi - v) / (hi - lo) * (Hh - 12), X = (i) => pl + (i + .5) * cw;
+  let g = `<svg viewBox="0 0 ${W} ${Hh}" class="rp-c">`;
+  g += `<rect x="${X(ck.i) - cw / 2}" y="0" width="${cw}" height="${Hh}" fill="#191f28" fill-opacity=".05"/>`;
+  for (let i = 0; i <= ck.i; i++) {
+    const x = days[i]; let o = x.o, c = x.c, h = x.h, l = x.l;
+    if (i === ck.i) {   // 오늘 캔들은 지금 시각까지만: 시가 → (저가/고가) → 현재가
+      if (ck.p < st.PH0) continue;
+      const t = ck.t, P = x.path; let pv = P[0][1]; h = l = o;
+      for (let j = 1; j < P.length; j++) { const [t0, p0] = P[j - 1], [t1, p1] = P[j]; if (t >= t1) { pv = p1; h = Math.max(h, p1); l = Math.min(l, p1); } else { pv = p0 + (p1 - p0) * Math.max(0, (t - t0) / (t1 - t0)); h = Math.max(h, pv); l = Math.min(l, pv); break; } }
+      c = pv;
+    }
+    const col = c >= o ? "#f04452" : "#3182f6", xx = X(i);
+    g += `<line x1="${xx}" x2="${xx}" y1="${Y(h)}" y2="${Y(l)}" stroke="${col}" stroke-width="1.3"/><rect x="${xx - cw * .3}" y="${Y(Math.max(o, c))}" width="${cw * .6}" height="${Math.max(1.2, Math.abs(Y(o) - Y(c)))}" fill="${col}" rx="1"/>`;
+    if (i === ck.i && ck.p >= st.PH0 && ck.p < st.PH1) g += `<circle cx="${xx}" cy="${Y(c)}" r="3.2" fill="#fff" stroke="${col}" stroke-width="2"/><text x="${xx + 6}" y="${Y(c) - 5}" class="rp-t" fill="${col}">$${c.toFixed(2)}</text>`;
+  }
+  if (shown) {
+    const yt = Y(shown.tgt), ya = Y(shown.avg);
+    g += `<line x1="${pl}" x2="${W - pr}" y1="${yt}" y2="${yt}" stroke="#3182f6" stroke-dasharray="5 3" stroke-width="1.6"/><text x="${W - pr + 4}" y="${yt + 3}" class="rp-t" fill="#3182f6">매도 ${shown.tgt.toFixed(2)}</text>`;
+    g += `<line x1="${pl}" x2="${W - pr}" y1="${ya}" y2="${ya}" stroke="#8b95a1" stroke-dasharray="2 3" stroke-width="1.2"/><text x="${W - pr + 4}" y="${ya + 3}" class="rp-t" fill="#6b7684">평단 ${shown.avg.toFixed(2)}</text>`;
+  }
+  const seen = {};
+  done.forEach((e) => { const xx = X(e.i);
+    if (e.kind === "b") { const k = (seen[e.i] = (seen[e.i] || 0) + 1) - 1, age = T - e.T, s = age < .06 ? 1 + 1.6 * (1 - age / .06) : 1, cx = xx + (k % 3 - 1) * 6, cy = Y(e.y.px);
+      if (age < .06) g += `<circle cx="${cx}" cy="${cy}" r="${4 + 14 * (age / .06)}" fill="none" stroke="#f04452" stroke-opacity="${1 - age / .06}" stroke-width="2"/>`;   // 체결 순간 물결
+      g += `<path d="M${cx} ${cy + 3} l${-4.5 * s} ${8 * s} h${9 * s} z" fill="#f04452"/>`; }
+    else { const age = T - e.T, s = age < .06 ? 1 + 1.6 * (1 - age / .06) : 1, cy = Y(e.y.px);
+      if (age < .06) g += `<circle cx="${xx}" cy="${cy}" r="${4 + 14 * (age / .06)}" fill="none" stroke="#3182f6" stroke-opacity="${1 - age / .06}" stroke-width="2"/>`;
+      g += `<path d="M${xx} ${cy - 3} l${-5 * s} ${-9 * s} h${10 * s} z" fill="#3182f6"/>`; } });
+  g += `</svg>`;
+  // 폰 알림: 장 마감 뒤(다음 날 주문이 있을 때)부터 다음 날 장 시작 전까지
+  let note = "";
+  const nightOf = ck.p >= .88 ? ck.i : ck.p < st.PH0 ? ck.i - 1 : null;
+  if (nightOf != null && nightOf >= 0 && nightOf < n - 1 && !(sold && done.find((e) => e.kind === "s").i <= nightOf)) {
+    const nb = days[nightOf + 1].buys.filter((y) => !y.after)[0], held = rp2Line(st.ev.filter((e) => e.kind === "b" && e.i <= nightOf).map((e) => e.y), tp), rows = [];
+    if (nb) rows.push(`<b class="up">▲ TQQQ 매수 $${nb.px.toFixed(2)}</b> 지정가 · ${nb.half ? "반 묶음" : "한 묶음"}`);
+    if (held) rows.push(`<b class="down">▼ 매도 주문 $${held.tgt.toFixed(2)}</b> 걸어 두기`);
+    if (rows.length) note = `<div class="rp2-n"><i class="rp2-bell"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 004 0"/></svg></i><div><small>피어바이 · 오늘 밤 주문</small>${rows.map((r) => `<span>${r}</span>`).join("")}</div></div>`;
+  }
+  // 기록(최근 4줄)
+  const tm = (e) => { const x = days[e.i], c2 = rp2Clock(st, e.T); return `${+x.d.slice(5, 7)}/${+x.d.slice(8)} ${c2.p >= st.PH1 ? "시간외" : c2.lab}`; };
+  const log = []; let prevL = null;
+  done.forEach((e, j) => {
+    if (e.kind === "b") { log.push(`<span class="t">${tm(e)}</span> <b class="up">▲ 매수 체결 $${e.y.px.toFixed(2)}</b> ${e.y.half ? "반 묶음" : "한 묶음"}`);
+      const nx = done[j + 1], groupEnd = !nx || nx.kind !== "b" || Math.abs(nx.T - e.T) > 1e-6;
+      if (groupEnd) { const ln = rp2Line(done.slice(0, j + 1).filter((q) => q.kind === "b").map((q) => q.y), tp);
+        log.push(prevL ? `<span class="t">↳ 고침</span> 평단 $${ln.avg.toFixed(2)} · 매도 <s>$${prevL.tgt.toFixed(2)}</s> → <b class="down">$${ln.tgt.toFixed(2)}</b>` : `<span class="t">↳ 바로</span> 평단 $${ln.avg.toFixed(2)} · <b class="down">매도 주문 $${ln.tgt.toFixed(2)}</b>`); prevL = ln; } }
+    else { const ln = rp2Line(lots, tp); log.push(`<span class="t">${tm(e)}</span> <b class="down">▼ 매도 체결 $${e.y.px.toFixed(2)}</b> · 이 거래 <b class="up">${pct(st.rd.ret)}</b>`); } });
+  const units = Math.min(5, lots.reduce((z, y) => z + (y.half ? .5 : 1), 0));
+  const box = Array.from({length: 5}, (_, i) => `<i style="--f:${Math.max(0, Math.min(1, units - i)) * 100}%"></i>`).join("");
+  return {svg: g, note, ck, log: log.slice(-4), units, box, day: days[ck.i], sold, cur};
+}
+function rp2Render(el, onDone) {
+  if (!RP2) { const st = rp2Build(); if (!st) { el.innerHTML = `<div class="ed-cap">차트 자료를 불러오는 중입니다</div>`; return; } RP2 = {st, T: 0, play: true, sp: 1}; }
+  const R = RP2, N = R.st.days.length;
+  el.innerHTML = `<div class="rp rp2"><div class="rp2-h"><b id="rp2D"></b><span id="rp2C"></span></div><div class="rp2-v"><div id="rp2S"></div><div id="rp2N"></div></div>
+    <div class="rp2-hold"><div class="ed-box sm" id="rp2B"></div><span id="rp2U"></span></div><div class="rp2-l" id="rp2L"></div>
+    <div class="rp2-b"><button id="rp2P">‹ 이전 날</button><button id="rp2G" class="go"></button><button id="rp2X">${R.sp}배속</button><button id="rp2F">다음 날 ›</button></div></div>`;
+  let lastNote = null;
+  const draw = () => {
+    const f = rp2Frame(R.st, Math.min(R.T, N - .0001)), x = f.day;
+    $("#rp2D").textContent = `${ymd(x.d)}`; $("#rp2C").innerHTML = `<b>${f.ck.lab}</b> ${f.ck.sub}`;
+    $("#rp2S").innerHTML = f.svg; if (f.note !== lastNote) { $("#rp2N").innerHTML = f.note; lastNote = f.note; } $("#rp2B").innerHTML = f.box;
+    $("#rp2U").innerHTML = f.sold ? `<b class="up">거래 종료</b> · 다음 공포까지 기다립니다` : f.units ? `보유 <b>${+f.units.toFixed(1)}묶음</b>${f.cur ? ` · 평단 $${f.cur.avg.toFixed(2)}` : ""}` : "보유 없음 · 공포를 기다립니다";
+    $("#rp2L").innerHTML = f.log.length ? f.log.map((l) => `<div>${l}</div>`).join("") : `<div class="mute">나스닥이 빠지고 있습니다. 아직 매수 조건이 모두 맞지 않습니다.</div>`;
+    $("#rp2G").textContent = R.T >= N - .001 ? "처음부터" : R.play ? "❚❚ 멈춤" : "▶ 재생";
+  };
+  let last = performance.now();
+  const loop = (now) => {
+    if (!el.isConnected || RP2 !== R) return;
+    const dt = Math.max(0, Math.min(.1, (now - last) / 1000)); last = now;
+    if (R.play && R.T < N) { R.T = Math.min(N, R.T + dt * R.sp / 5.5); if (R.T >= N - .001) { R.play = false; if (!rpDone) { rpDone = true; onDone?.(); } } }
+    draw(); requestAnimationFrame(loop);
+  };
+  $("#rp2G").onclick = () => { if (R.T >= N - .001) { R.T = 0; R.play = true; } else R.play = !R.play; };
+  $("#rp2P").onclick = () => { R.T = Math.max(0, Math.floor(R.T - 1e-6) - (R.T - Math.floor(R.T) < .15 ? 1 : 0)); R.play = false; };
+  $("#rp2F").onclick = () => { R.T = Math.min(N - .001, Math.floor(R.T) + 1); R.play = false; if (R.T >= N - 1 && !rpDone) { rpDone = true; onDone?.(); } };
+  $("#rp2X").onclick = () => { R.sp = R.sp === 1 ? 2 : R.sp === 2 ? .5 : 1; $("#rp2X").textContent = `${R.sp}배속`; };
+  draw(); requestAnimationFrame(loop);
+}
+
 function eduLessons() {
   const L = S.lot, T = PRODUCTS[S.inst].target, sc = H?.bt?.assume?.score?.krw?.B;
-  const box = (n, half) => `<div class="ed-box">${Array.from({length: 5}, (_, i) => `<i class="${i < n ? "on" : ""}${half && i === n ? " half" : ""}"></i>`).join("")}</div>`;
+  const box = (n, half) => `<div class="ed-box">${Array.from({length: 5}, (_, i) => `<i style="--k:${i}" class="${i < n ? "on" : ""}${half && i === n ? " half" : ""}"></i>`).join("")}</div>`;
   return [
     {h: "한 번에 다<br>매수하지 않습니다", p: `한 번 매수할 때 쓰는 돈을 <b>한 묶음</b>이라고 합니다. 지금 설정은 한 묶음 = 계좌의 <b>${L}%</b>, 최대 <b>5묶음어치</b>까지입니다. 공포가 이어지면 여러 날에 나눠 매수합니다.`,
       art: `${box(2)}<div class="ed-cap">예: 두 번 매수 = 계좌의 ${L * 2}%</div>`},
@@ -334,8 +468,8 @@ function eduLessons() {
     {h: "매수하자마자<br>매도 주문을 겁니다", p: `기다리면 오르는 것이 아닙니다. 매수가 체결되면 바로 평균 단가 <b>+${T}%</b>에 지정가 매도 주문을 걸어 둡니다. 체결될 때까지 유지합니다.`,
       art: `<div class="ed-flow"><div><em class="up">▲</em><b>$100.00</b><small>매수 체결</small></div><i>→</i><div><em class="down">▼</em><b>$${(100 * (1 + T / 100)).toFixed(2)}</b><small>바로 매도 주문</small></div></div>`},
     {h: "10거래일 안에<br>정리합니다", p: `마지막 매수일부터 <b>10거래일</b> 안에 목표가에 닿지 않으면, 그날 장 마감에 손익과 관계없이 전량 매도합니다. 레버리지는 오래 들고 있을수록 손실이 커질 수 있습니다.`,
-      art: `<div class="ed-days">${Array.from({length: 10}, (_, i) => `<i class="${i === 9 ? "end" : ""}">${i + 1}</i>`).join("")}</div><div class="ed-cap">10일째 장 마감 = 정리</div>`},
-    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +7.5%). ${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}<b>다음 날</b>을 눌러 하루씩 넘겨 보십시오.`, replay: true},
+      art: `<div class="ed-days">${Array.from({length: 10}, (_, i) => `<i style="--k:${i}" class="${i === 9 ? "end" : ""}">${i + 1}</i>`).join("")}</div><div class="ed-cap">10일째 장 마감 = 정리</div>`},
+    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +7.5%). ${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}자동으로 재생됩니다. <b>전날 밤 알림 → 지정가 체결 → 평단과 매도 주문이 내려가는 순서</b>를 보십시오.`, replay: true},
     {h: "평소에는<br>200일선을 따릅니다", p: `QQQ가 200일선 위로 확실히 올라서면 <b>QQQ 매수</b>, 확실히 내려가면 <b>매도 후 현금 대기</b>입니다. 공포 단타가 끝나도 <b>10거래일</b>은 현금으로 기다렸다가 QQQ를 다시 매수합니다. 이 주문도 알림으로 옵니다.`,
       art: `<div class="tour-checklist"><div style="--i:0"><b>200일선 위</b><span>QQQ 보유</span></div><div style="--i:1"><b>200일선 아래</b><span>현금 대기</span></div></div>`},
     {h: "손실도<br>날 수 있습니다", p: `과거 성적은 미래를 보장하지 않습니다.${sc ? ` 과거 공포 단타를 보유하는 동안 계좌는 최대 <b>${pct(sc.sw_acc_worst, 0)}</b>까지 평가손실이 났습니다.` : ""} 감당할 수 있는 비중으로 시작하십시오.`,
@@ -350,19 +484,23 @@ function eduQuiz() {
     {q: "마지막 매수 후 10거래일이 지나도<br>목표가에 닿지 않았습니다.", o: ["계속 보유한다", "그날 장 마감에 매도한다", "한 묶음 더 매수한다"], a: 1, why: "보유 기한이 지나면 손익과 관계없이 매도합니다."},
   ];
 }
-let eduPage = -1, eduAns = [];
+let eduPage = -1, eduAns = [], eduReview = false;
+// 11-28 사용자 '교육 다시 보기도 있어야' → 교육을 마친 사람은 수업만 다시(확인 문제·조건 없이)
+function openEduReview() { eduReview = true; RP2 = null; rpDone = false; openEdu(0); }
+window.openEduReview = openEduReview;
 function openEdu(i = 0) {
-  const L = eduLessons(), Q = eduQuiz(), N = L.length + Q.length, el = $("#tour"); eduPage = i; if (i === 0) eduAns = [];
+  const L = eduLessons(), Q = eduReview ? [] : eduQuiz(), N = L.length + Q.length, el = $("#tour"); eduPage = i; if (i === 0) eduAns = [];
   if (!H) needHist(() => { if (eduPage === i) openEdu(i); });
-  const close = () => { eduPage = -1; el.hidden = true; document.body.classList.remove("tour-open"); if (D) render(); };
+  const close = () => { eduPage = -1; eduReview = false; el.hidden = true; document.body.classList.remove("tour-open"); if (D) render(); };
   el.hidden = false; document.body.classList.add("tour-open");
-  const top = `<div class="tour-top"><span>전략 교육 · ${i < L.length ? "수업" : "확인 문제"}</span><button id="edX">나중에</button></div><div class="tour-steps">${Array.from({length: N}, (_, p) => `<i class="${p <= i ? "on" : ""}"></i>`).join("")}</div>`;
+  const top = `<div class="tour-top"><span>전략 교육 · ${eduReview ? "다시 보기" : i < L.length ? "수업" : "확인 문제"}</span><button id="edX">${eduReview ? "닫기" : "나중에"}</button></div><div class="tour-steps">${Array.from({length: N}, (_, p) => `<i class="${p <= i ? "on" : ""}"></i>`).join("")}</div>`;
   if (i < L.length) {
     const x = L[i];
     el.innerHTML = `<div class="tour-inner forward${x.replay ? " rp-on" : ""}">${top}<div class="tour-copy"><h1>${x.h}</h1><p>${x.p}</p></div><div class="tour-art">${x.replay ? '<div id="rpBox"></div>' : x.art}</div>
-      <div class="tour-nav">${i ? '<button id="edP">이전</button>' : ""}<button class="btn" id="edN" ${x.replay && !RP?.done ? "disabled" : ""}>${i === L.length - 1 ? "확인 문제 풀기" : x.replay && !RP?.done ? "끝까지 넘겨 보십시오" : "다음"}</button></div></div>`;
-    if (i) $("#edP").onclick = () => openEdu(i - 1); $("#edN").onclick = () => { if (x.replay && !RP?.done) return; openEdu(i + 1); };
-    if (x.replay) rpRender($("#rpBox"), () => { RP.done = true; const b = $("#edN"); if (b) { b.disabled = false; b.textContent = "다음"; } });
+      <div class="tour-nav">${i ? '<button id="edP">이전</button>' : ""}<button class="btn" id="edN" ${x.replay && !rpDone && !eduReview ? "disabled" : ""}>${i === L.length - 1 ? (eduReview ? "다 봤습니다" : "확인 문제 풀기") : x.replay && !rpDone && !eduReview ? "끝까지 보십시오" : "다음"}</button></div></div>`;
+    if (i) $("#edP").onclick = () => openEdu(i - 1);
+    $("#edN").onclick = () => { if (x.replay && !rpDone && !eduReview) return; if (eduReview && i === L.length - 1) return close(); openEdu(i + 1); };
+    if (x.replay) rp2Render($("#rpBox"), () => { const b = $("#edN"); if (b && !eduReview) { b.disabled = false; b.textContent = "다음"; } });
   } else if (i < N) {
     const k = i - L.length, x = Q[k], picked = eduAns[k];
     el.innerHTML = `<div class="tour-inner forward">${top}<div class="tour-copy"><h1 class="ed-q">${x.q}</h1></div>
@@ -411,8 +549,8 @@ function more() {
   $("#view").innerHTML = `<button class="back" onclick="go(S.prevTab || 'home')"><svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg>전체</button><div class="card lst"><div class="lh">내 설정</div>${row("lot", "한 묶음 비중", S.lot + "%")}${row("wait", "대기 자금", S.wait === "sgov" ? "단기국채" : "현금")}${row("fee", "매매 수수료", feeTxt())}${row("view", "금액 기준", S.view === "usd" ? "달러·세전" : "원화·세후")}${row("amt", "내 운용 금액", myAmt() ? won(myAmt()) : "미입력")}</div>
     <div class="card lst"><div class="lh">앱</div>${row("bell", "알림", pushWord())}${WEB && !STANDALONE ? row("install", "앱 설치", "") : ""}</div>
     <div class="card lst"><div class="lh">공유·도구</div>${row("diag", "내 보유 진단", "")}${row("report", "오늘의 공포 리포트", "공유")}${row("record", "실시간 기록", "")}${row("invite", "지인에게 앱 공유", "")}</div>
-    <div class="card lst"><div class="lh">안내</div>${row("edu", "전략 교육", eduDone() ? "완료" : "미완료")}${eduDone() ? row("cond", "내 거래 조건", condOn() ? `${S.inst} · ${S.lot}%` : "미설정") : ""}${row("guide", "사용 안내", "")}</div>`;
-  const F = {lot: openLot, wait: openWait, fee: openFee, view: openView, amt: openAmt, bell: openBell, install: () => openEntry(true), cmp: () => go("compare"), guide: openGuide, edu: () => openEdu(0), cond: () => { CD = null; openCond(); }, diag: () => goSub("diag"), record: () => goSub("record"), report: openReport, invite: inviteShare};
+    <div class="card lst"><div class="lh">안내</div>${row("edu", "전략 교육", eduDone() ? "다시 보기" : "미완료")}${eduDone() ? row("cond", "내 거래 조건", condOn() ? `${S.inst} · ${S.lot}%` : "미설정") : ""}${row("guide", "사용 안내", "")}</div>`;
+  const F = {lot: openLot, wait: openWait, fee: openFee, view: openView, amt: openAmt, bell: openBell, install: () => openEntry(true), cmp: () => go("compare"), guide: openGuide, edu: () => eduDone() ? openEduReview() : openEdu(0), cond: () => { CD = null; openCond(); }, diag: () => goSub("diag"), record: () => goSub("record"), report: openReport, invite: inviteShare};
   document.querySelectorAll("[data-li]").forEach((b) => b.onclick = F[b.dataset.li]);
 }
 // 수수료 반영: 날마다 거래 비율(turn) x (내 수수료 - 모델 수수료)만큼 그날부터 곱으로 깎음
