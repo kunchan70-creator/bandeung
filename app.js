@@ -359,7 +359,8 @@ const tBoth = (d, m) => `한국 ${kstTxt(d, m)}(뉴욕 ${hm(m)})`;
 const qWhy = (y) => /^추세 아래/.test(y.why) ? "200일선 아래 → 현금 대기" : /^추세 위/.test(y.why) ? "200일선 위 → QQQ 보유" : /단타 자금/.test(y.why) ? "단타 매수 자금 마련" : /단타 끝/.test(y.why) ? "단타 끝 · QQQ 다시 매수" : tw(y.why);
 const qLong = (y) => /^추세 아래/.test(y.why) ? "전날 마감에 나스닥이 200일선 아래로 내려가, 평소 들고 있던 QQQ를 팔고 현금으로 기다립니다. 단타 매수와는 따로 움직이는 주문입니다."
   : /^추세 위/.test(y.why) ? "나스닥이 200일선 위로 올라와 QQQ를 다시 매수합니다. 단타와는 따로 움직이는 주문입니다."
-  : /단타 자금/.test(y.why) ? "단타 매수에 쓸 현금이 모자라 장 시작에 QQQ를 시가로 미리 팝니다. 매수가 체결되지 않으면 그 돈은 현금으로 둡니다."
+  : /단타 자금/.test(y.why) && y.m >= 960 ? "200일선 위라 계좌 돈이 QQQ에 들어가 있습니다. 시간외 매수에 쓸 만큼만 QQQ를 먼저 팔아 현금을 만듭니다."
+  : /단타 자금/.test(y.why) ? "단타 매수에 쓸 현금이 모자라 장 시작에 QQQ를 시가로 미리 팝니다. 매수가 체결되지 않으면 그 돈은 현금으로 두었다가 10거래일 뒤 QQQ를 다시 삽니다."
   : /단타 끝/.test(y.why) ? "단타가 끝나고 정해 둔 기간이 지나 QQQ를 다시 매수합니다." : esc(tw(y.why));
 function rp2Build(o) {
   o = o || {}; const sym = o.sym || "TQQQ";
@@ -386,17 +387,17 @@ function rp2Build(o) {
       return {...x, half: (x.sig?.w ?? lw) < lw * .75, after, t, m: after ? RP_AH : 570 + t * 390}; });
     let sell = null;
     if (rd.sell && rd.sell.d === d[k]) { const sp = rd.sell.px, t = /기한/.test(rd.sell.why) ? 1 : sp <= O + 1e-9 ? 0 : cross(path, sp, true); sell = {...rd.sell, t, m: 570 + t * 390}; }
-    const q = (o.trend || []).filter((x) => x.d === d[k]).map((x) => ({...x, m: 570}));
+    const q = (o.trend || []).filter((x) => x.d === d[k]).map((x) => ({...x, m: x.m ?? 570}));
     days.push({k, d: d[k], o: O, h: Hi, l: Lo, c: C, path, buys, sell, q, src});
   }
   const ev = [];   // 시각순 사건(절대 시각 = 날 번호 + 하루 안 위치). 장 시작 순서 = QQQ 주문 → 시가 매도 → 시가 매수
-  days.forEach((x, i) => { x.q.forEach((y) => ev.push({T: i + pOf(570) + .002, kind: "q", y, i}));
+  days.forEach((x, i) => { x.q.forEach((y) => ev.push({T: i + pOf(y.m) + (y.m === 570 ? .002 : 0), kind: "q", y, i}));
     x.buys.forEach((y) => ev.push({T: i + pOf(y.m) + (y.t === 0 && !y.after ? .006 : 0), kind: "b", y, i}));
     if (x.sell) ev.push({T: i + pOf(x.sell.m) + (x.sell.t === 0 ? .004 : 0), kind: "s", y: x.sell, i}); });
   ev.sort((p, q) => p.T - q.T);
   // 매도 주문이 새 가격이 되는 때(엔진과 같음): 시가·시간외 체결 = 바로, 장중 지정가 체결 = 그날 장 마감 뒤 알림(그날 밤은 기존 매도 주문 그대로)
   const PA = pOf(RP_ALERT); ev.forEach((e) => { if (e.kind === "b") e.eff = e.y.after || e.y.t === 0 ? e.T : e.i + PA; });
-  return {rd, sym, a, b, days, tp, ev, lw, PH0: PH.P0, PH1: PH.P1, PA: pOf(RP_ALERT)};
+  return {rd, sym, a, b, days, tp, ev, lw, PH0: PH.P0, PH1: PH.P1, PA: pOf(RP_ALERT), mixw: o.mixw, trades: o.trades, eqAt: o.eqAt};
 }
 function rp2Line(L, tp) { if (!L.length) return null; const p = L.map((x) => x.px), avg = p.length / p.reduce((z, v) => z + 1 / v, 0), top = Math.max(...p); return {avg, tgt: Math.round((top > p[0] ? top : avg) * (1 + tp) * 100) / 100}; }
 function rp2Clock(st, T) {
@@ -405,6 +406,31 @@ function rp2Clock(st, T) {
   if (p < PH.P1) return {i, p, t: (m - 570) / 390, m, lab: `한국 ${kstTxt(x.d, m).split(" ")[1]}`, sub: `뉴욕 ${hm(m)} 정규장`};
   if (p < PH.P2) return {i, p, t: 1, m, lab: `한국 ${kstTxt(x.d, m).split(" ")[1]}`, sub: `뉴욕 ${hm(m)} 장 마감 후`};
   return {i, p, t: 1, lab: "밤", sub: "다음 장을 기다립니다"};
+}
+// 11-29 사용자 'QQQ 를 팔아 현금을 들고 있다는 게 어렵다 · 현금 보유량과 왜 생겼는지' → 그날 마감 구성(엔진) 사이를 사건마다 옮겨 그림
+function rp2Comp(st, T) {
+  const i = Math.min(st.days.length - 1, Math.floor(Math.max(0, T))), x = st.days[i], p = T - i, end = st.mixw[x.d], base = st.mixw[H.dates[x.k - 1]];
+  if ((p >= PH.P2 && end) || !base) return end ? end.slice() : null;
+  let [sw, q, ot, c] = base; const eq = (st.eqAt && st.eqAt(x.k - 1)) || 0;
+  st.ev.filter((e) => e.i === i && e.T <= T).forEach((e) => {
+    if (e.kind === "q" && e.y.sym === "QQQ" && eq) { const w = e.y.qty * e.y.px / eq; if (e.y.side === "s") { q -= w; c += w; } else { q += w; c -= w; } }
+    else if (e.kind === "b") { const w = e.y.sig?.w ?? st.lw; sw += w; c -= w; }
+    else if (e.kind === "s") { c += sw; sw = 0; } });
+  sw = Math.max(0, sw); q = Math.max(0, q); c = Math.max(0, c); const t = sw + q + ot + c || 1;
+  return [sw / t, q / t, ot / t, c / t];
+}
+function rp2CashWhy(st) {
+  const d0 = st.days[0].d, m0 = st.mixw[H.dates[st.days[0].k - 1]]; if (!m0) return "";
+  const pc = (v) => Math.round(v * 100), tr = (st.trades || []).filter((t) => t[0] < d0).slice(-60).reverse();
+  const isSw = (t) => t[8] ? t[8] === "s" : !/^(추세|단타|남는|비중|자산)/.test(t[5]);
+  const lastTrend = tr.find((t) => /^추세 (위|아래)/.test(t[5])), lastSw = tr.find((t) => t[1] === "s" && isSw(t)), lastFund = tr.find((t) => /단타 자금/.test(t[5]));
+  let why = "";
+  if (m0[3] > .02) {
+    if (lastTrend && /아래/.test(lastTrend[5]) && m0[1] < .02) why = `${md2(lastTrend[0])}에 나스닥이 200일선 아래로 내려가 QQQ를 팔고 현금으로 기다리는 중입니다.`;
+    else if (lastSw && H.dates.indexOf(d0) - H.dates.indexOf(lastSw[0]) <= 16) why = `${md2(lastSw[0])}에 끝난 단타의 매도 대금입니다. 단타가 끝나면 10거래일 동안 현금으로 두었다가 QQQ를 다시 삽니다.`;
+    else if (lastFund) why = `${md2(lastFund[0])}에 단타 매수용으로 QQQ를 미리 팔았는데, 매수가 체결되지 않아 현금으로 남은 돈입니다.`;
+  } else why = "돈이 거의 QQQ에 들어가 있어, 단타를 살 때는 QQQ를 먼저 팔아 자금을 만듭니다.";
+  return `<b>이 거래 직전 계좌</b> 현금 ${pc(m0[3])}% · QQQ ${pc(m0[1])}%${m0[0] > .01 ? ` · 단타 ${pc(m0[0])}%` : ""}. ${why}`;
 }
 function rp2Sold(st, i) { const sx = st.ev.find((e) => e.kind === "s"); return !!sx && sx.i <= i; }
 // 다음 날 매수 지정가: 장중 체결 = 체결가, 시가 체결(지정가보다 낮게 출발) = 걸었던 지정가(종가 지정가 = 전일 종가, RSI 지정가 = QQQ 환산가를 배수만큼)
@@ -419,8 +445,9 @@ function rp2AlertRows(st, i) {
   const {days, tp, sym} = st, x = days[i], nx = days[i + 1], rows = [], unit = (y) => (y.half ? "반 묶음" : "한 묶음");
   if (rp2Sold(st, i)) return rows;
   const ah = x.buys.filter((y) => y.after);
+  x.q.filter((y) => y.m >= 960).forEach((y) => rows.push(`<b class="down">▼ ${y.sym} 시간외 매도 $${y.px.toFixed(2)} 부근</b> · 매수 자금 마련(먼저)`));
   if (ah.length) rows.push(`<b class="up">▲ ${sym} 시간외 매수 $${ah[0].px.toFixed(2)} 부근</b> · ${uWord(ah.reduce((z, y) => z + (y.half ? .5 : 1), 0))}`);
-  (nx?.q || []).forEach((y) => rows.push(`<b>◆ ${y.sym} 장 시작 ${y.side === "b" ? "매수" : "매도"}</b> · ${qWhy(y)}`));
+  (nx?.q || []).filter((y) => y.m < 960).forEach((y) => rows.push(`<b>◆ ${y.sym} 장 시작 ${y.side === "b" ? "매수" : "매도"}</b> · ${qWhy(y)}`));
   const nb = nx ? nx.buys.filter((y) => !y.after)[0] : null;
   if (nb) rows.push(`<b class="up">▲ ${sym} 매수 지정가${rp2Lim(nb, x, sym)}</b> · ${unit(nb)}`);
   const held = rp2Line(st.ev.filter((e) => e.kind === "b" && e.i <= i).map((e) => e.y), tp);
@@ -478,7 +505,7 @@ function rp2Frame(st, T) {
   const log = []; let prevL = null, lastB = null;
   const items = done.slice(); [...new Set(effB.map((e) => e.eff))].forEach((t) => items.push({T: t + 1e-7, kind: "fix"})); items.sort((p, q) => p.T - q.T);
   items.forEach((e) => {
-    if (e.kind === "q") log.push(`<span class="t">${tm(e)}</span> <b>◆ ${e.y.sym} 시가 ${e.y.side === "b" ? "매수" : "매도"}</b> · ${qWhy(e.y)}`);
+    if (e.kind === "q") log.push(`<span class="t">${tm(e)}</span> <b>◆ ${e.y.sym} ${e.y.m >= 960 ? "시간외" : "시가"} ${e.y.side === "b" ? "매수" : "매도"}</b> · ${qWhy(e.y)}`);
     else if (e.kind === "b") { const u = (e.y.half ? .5 : 1) + (lastB && Math.abs(lastB.T - e.T) < 1e-6 && lastB.y.px === e.y.px ? lastB.u : 0);
       if (u > (e.y.half ? .5 : 1)) log.pop();   // 같은 순간 같은 값 = 한 줄로 합침
       log.push(`<span class="t">${tm(e)}</span> <b class="up">▲ ${e.y.after ? "시간외 " : ""}매수 체결 $${e.y.px.toFixed(2)}</b> ${uWord(u)}`); lastB = {T: e.T, y: e.y, u}; }
@@ -487,10 +514,14 @@ function rp2Frame(st, T) {
     else log.push(`<span class="t">${tm(e)}</span> <b class="down">▼ 매도 체결 $${e.y.px.toFixed(2)}</b> · 이 거래 <b class="${cls(st.rd.ret)}">${pct(st.rd.ret)}</b>`); });
   const units = Math.min(5, lots.reduce((z, y) => z + (y.half ? .5 : 1), 0));
   const box = Array.from({length: 5}, (_, i) => `<i style="--f:${Math.max(0, Math.min(1, units - i)) * 100}%"></i>`).join("");
-  return {svg: g, note, ck, log: log.slice(-4), units, box, day: days[ck.i], sold, cur: avgAll};
+  const mx = st.mixw ? rp2Comp(st, T) : null, pc = (v) => Math.round(v * 100);
+  const mix = mx ? `<div class="rp2-mb">${[[mx[3], "#adb5bd"], [mx[1], "#0ca678"], [mx[0], "#f04452"], [mx[2], "#dee2e6"]].map(([w, c]) => w > .004 ? `<i style="width:${w * 100}%;background:${c}"></i>` : "").join("")}</div>
+    <div class="rp2-ml"><b>계좌</b><span><i style="background:#adb5bd"></i>현금 ${pc(mx[3])}%</span><span><i style="background:#0ca678"></i>QQQ 보유 ${pc(mx[1])}%</span><span><i style="background:#f04452"></i>${sym === "QQQ" ? "QQQ 단타" : sym} ${pc(mx[0])}%</span></div>` : "";
+  return {svg: g, note, ck, log: log.slice(-4), units, box, day: days[ck.i], sold, cur: avgAll, mix};
 }
 function rp2Stops(st) {   // 11-28 사용자 '속도가 빨라 이해가 어렵다 → 중요한 순간마다 멈추고 다음을 누르게': 멈출 순간 + 설명(11-29 한국·뉴욕 시각 같이)
   const out = [], tp = st.tp, days = st.days, sym = st.sym, unit = (y) => (y.half ? "반 묶음" : "한 묶음");
+  if (st.mixw) { const cw = rp2CashWhy(st); if (cw) out.push({T: .02, cap: cw}); }
   const first = st.ev.find((e) => e.kind === "b");
   if (first) { const ad = first.y.after ? first.i : first.i - 1;
     if (ad >= 0) out.push({T: ad + PH.P0 + .35 * (PH.P1 - PH.P0), cap: `<b>${ymd(days[ad].d)}</b> · 나스닥이 크게 빠지고 공포 지표가 켜졌습니다. 피어바이는 장 마감 숫자로 매수 조건을 확인합니다.`}); }
@@ -498,8 +529,9 @@ function rp2Stops(st) {   // 11-28 사용자 '속도가 빨라 이해가 어렵�
     const rows = rp2AlertRows(st, i); if (!rows.length) continue;
     const x = days[i], nx = days[i + 1], ah = x.buys.filter((y) => y.after), nb = nx ? nx.buys.filter((y) => !y.after)[0] : null, held = rp2Line(st.ev.filter((e) => e.kind === "b" && e.i <= i).map((e) => e.y), tp);
     const parts = [];
+    if (x.q.some((y) => y.m >= 960)) parts.push(`먼저 <b class="down">QQQ를 시간외에서 팔아</b> 매수 자금을 만들고`);
     if (ah.length) parts.push(`오늘 마감 숫자로 매수 조건이 맞아 <b class="up">지금 시간외에서 ${sym}를 매수</b>합니다(종가 부근 지정가)`);
-    (nx?.q || []).forEach((y) => parts.push(`내일 장 시작에 <b>QQQ ${y.side === "b" ? "매수" : "매도"}</b>(${qWhy(y)})`));
+    (nx?.q || []).filter((y) => y.m < 960).forEach((y) => parts.push(`내일 장 시작에 <b>QQQ ${y.side === "b" ? "매수" : "매도"}</b>(${qWhy(y)})`));
     if (nb) parts.push(`내일 쓸 <b class="up">${sym} 매수 지정가${rp2Lim(nb, x, sym)}</b>`);
     if (held) parts.push(`<b class="down">매도 주문 $${held.tgt.toFixed(2)}</b>`);
     out.push({T: i + st.PA + .006, cap: `<b>${tBoth(x.d, RP_ALERT)}</b> 장 마감 직후 피어바이 알림이 옵니다. ${parts.join(", ")}. 증권 앱에 그대로 걸어 두면 장중에 지켜볼 필요가 없습니다.`});
@@ -508,7 +540,7 @@ function rp2Stops(st) {   // 11-28 사용자 '속도가 빨라 이해가 어렵�
   let prevLn = null, firstLn = null;
   groups.forEach((g) => {
     const e0 = g.list[0], d = days[e0.i].d, when = `<b>${tBoth(d, e0.y.m)}</b> `;
-    if (g.kind === "q") out.push({T: g.T + .03, cap: `${when}장이 열리며 <b>QQQ ${e0.y.side === "b" ? "매수" : "매도"}</b> 체결. ${qLong(e0.y)}`});
+    if (g.kind === "q") out.push({T: g.T + .03, cap: `${when}${e0.y.m >= 960 ? "시간외에서" : "장이 열리며"} <b>${e0.y.sym} ${e0.y.side === "b" ? "매수" : "매도"}</b> 체결. ${qLong(e0.y)}${st.mixw ? ` 아래 계좌 구성 막대가 바뀌는 것을 보십시오.` : ""}`});
     else if (g.kind === "b") {
       const lots = st.ev.filter((e) => e.kind === "b" && e.T <= g.T + 1e-9).map((e) => e.y), ln = rp2Line(lots, tp), u = Math.min(5, lots.reduce((z, y) => z + (y.half ? .5 : 1), 0));
       const y0 = e0.y, gu = uWord(g.list.reduce((z, e) => z + (e.y.half ? .5 : 1), 0)), px = `$${y0.px.toFixed(2)}`;
@@ -520,7 +552,9 @@ function rp2Stops(st) {   // 11-28 사용자 '속도가 빨라 이해가 어렵�
       out.push({T: g.T + .075, cap: `${when}${how} 보유 ${+u.toFixed(1)}묶음 · <b>평균 단가 $${ln.avg.toFixed(2)}</b>. ${whenFix}`});
       prevLn = ln; if (!firstLn) firstLn = ln;
     } else { const y = e0.y, how = /기한/.test(y.why) ? `보유 기한이 끝나 <b class="down">장 마감에 $${y.px.toFixed(2)}로 전량 매도</b>했습니다.` : y.t === 0 ? `장이 열리자 시가가 매도 주문보다 높아 <b class="down">시가 $${y.px.toFixed(2)}에 전량 체결</b>됐습니다.` : `반등하며 걸어 둔 <b class="down">매도 주문 $${y.px.toFixed(2)}</b>에 전량 체결됐습니다.`;
-      out.push({T: g.T + .075, cap: `${when}${how} 이 거래 <b class="${cls(st.rd.ret)}">${pct(st.rd.ret)}</b>.${prevLn && firstLn && prevLn.tgt < firstLn.tgt - .005 && st.rd.ret > 0 ? " 평균 단가를 낮추며 매도 주문을 고쳐 둔 덕분에, 낮은 곳에서 조금만 반등해도 빠져나왔습니다." : ""}`}); }
+      const tin = st.trades ? (st.trades.filter((t) => t[0] <= d && /^추세 (위|아래)/.test(t[5])).at(-1) || [])[5] : null;
+      const cashNote = st.mixw ? ` 판 돈은 현금으로 남습니다(${tin && /아래/.test(tin) ? "200일선 아래라 현금으로 기다립니다" : "200일선 위라도 10거래일 동안은 현금으로 두었다가 QQQ를 다시 삽니다"}).` : "";
+      out.push({T: g.T + .075, cap: `${when}${how}${cashNote} 이 거래 <b class="${cls(st.rd.ret)}">${pct(st.rd.ret)}</b>.${prevLn && firstLn && prevLn.tgt < firstLn.tgt - .005 && st.rd.ret > 0 ? " 평균 단가를 낮추며 매도 주문을 고쳐 둔 덕분에, 낮은 곳에서 조금만 반등해도 빠져나왔습니다." : ""}`}); }
   });
   return out.sort((a, b) => a.T - b.T);
 }
@@ -531,13 +565,14 @@ function rp2Render(el, onDone, o) {
   const N = R.st.days.length, alive = () => el.isConnected && (o ? el._R === R : RP2 === R);
   const fin = () => { if (o) { R.done = true; onDone?.(); } else if (!rpDone) { rpDone = true; onDone?.(); } };
   el.innerHTML = `<div class="rp rp2"><div class="rp2-h"><b id="rp2D"></b><span id="rp2C"></span></div><div class="rp2-v"><div id="rp2S"></div><div id="rp2N"></div></div>
-    <div class="rp2-hold"><div class="ed-box sm" id="rp2B"></div><span id="rp2U"></span></div><div class="rp2-q" id="rp2Q"></div><div class="rp2-l" id="rp2L"></div>
+    <div class="rp2-hold"><div class="ed-box sm" id="rp2B"></div><span id="rp2U"></span></div>${o ? `<div class="rp2-mix" id="rp2M"></div>` : ""}<div class="rp2-q" id="rp2Q"></div><div class="rp2-l" id="rp2L"></div>
     <div class="rp2-b"><button id="rp2P">‹ 이전 날</button><button id="rp2G" class="go"></button><button id="rp2X">${R.sp}배속</button><button id="rp2F">다음 날 ›</button></div></div>`;
   let lastNote = null, lastCap = null;
   const seek = (T) => { R.T = T; R.si = R.stops.findIndex((s) => s.T > T + 1e-6); if (R.si < 0) R.si = R.stops.length; R.cap = ""; };
   const draw = () => {
     const f = rp2Frame(R.st, Math.min(R.T, N - .0001)), x = f.day;
     $("#rp2D").innerHTML = `${o ? ymd(x.d).slice(5) : ymd(x.d)}${o ? ` <em class="rp2-src">${x.src === "5m" ? "실제 5분봉" : x.src === "60m" ? "실제 1시간봉" : "일봉 추정"}</em>` : ""}`; $("#rp2C").innerHTML = `<b>${f.ck.lab}</b> ${f.ck.sub}`;
+    if (o && f.mix !== R.lastMix) { $("#rp2M").innerHTML = f.mix; R.lastMix = f.mix; }
     $("#rp2S").innerHTML = f.svg; if (f.note !== lastNote) { $("#rp2N").innerHTML = f.note; lastNote = f.note; } $("#rp2B").innerHTML = f.box;
     $("#rp2U").innerHTML = f.sold ? `<b class="up">거래 종료</b> · 다음 공포까지 기다립니다` : f.units ? `보유 <b>${+f.units.toFixed(1)}묶음</b>${f.cur ? ` · 평단 $${f.cur.avg.toFixed(2)}` : ""}` : "보유 없음 · 공포를 기다립니다";
     const cap = R.cap || (R.T >= N - .001 ? `<b>재생이 끝났습니다.</b> 알림 → 지정가 체결 → 평균 단가와 매도 주문 낮추기 → 반등에 매도, 이 순서가 전부입니다.` : "");
@@ -572,10 +607,18 @@ async function openRound(r) {
   $("#rdxX").onclick = close; el.onclick = (e) => { if (e.target === el) close(); };
   if (!INTRA) INTRA = await fetch((WEB ? "data/" : "../out/") + "intra.json", {cache: "no-store"}).then((x) => x.json()).then((j) => j.px || {}).catch(() => ({}));
   if (el.hidden || !$("#rdxB")) return;
-  const bt = H.bt[S.assume ? "assume" : "real"].acc[S.prof], d0 = r.buys[0].d, d1 = r.sell ? r.sell.d : H.last;
-  const trend = (bt.trades || []).filter((t) => t[2] === "QQQ" && /^(추세|단타 자금|단타 끝)/.test(t[5]) && t[0] >= d0 && t[0] <= d1).map((t) => ({d: t[0], side: t[1], sym: "QQQ", px: t[3], why: t[5]}));
+  const B_ = H.bt[S.assume ? "assume" : "real"], bt = B_.acc[S.prof], di0 = H.dates.indexOf(r.buys[0].d), di1 = r.sell ? H.dates.indexOf(r.sell.d) : H.dates.length - 1;
+  const wa = H.dates[Math.max(0, di0 - 2)], wb = H.dates[Math.min(H.dates.length - 1, di1 + 1)], qc = (s, d) => H.px[s]?.c[H.dates.indexOf(d)];
+  const isAlloc = (t) => t[8] ? t[8] === "a" : /^(추세|단타 자금|단타 끝|남는 돈|비중|자산배분)/.test(t[5]);
+  // 시가(미리 팔기·200일선) / 시간외(장 마감 매수 자금) 구분 = 체결가가 그날 시가와 종가 중 어디에 가까운가. 같은 때 같은 이유는 한 건으로 합침
+  const qo = (d) => H.px.QQQ?.o[H.dates.indexOf(d)], tg = {};
+  (bt.trades || []).filter((t) => isAlloc(t) && t[2] === "QQQ" && t[0] >= wa && t[0] <= wb).forEach((t) => { const c = qc("QQQ", t[0]), op = qo(t[0]);
+    const after = /단타 자금/.test(t[5]) && c && op && Math.abs(t[3] - c) < Math.abs(t[3] - op * .9998), m = after ? 975 : 570, key = [t[0], t[1], t[5], m].join("|");
+    if (tg[key]) { tg[key].px = (tg[key].px * tg[key].qty + t[3] * t[4]) / (tg[key].qty + t[4]); tg[key].qty += t[4]; } else tg[key] = {d: t[0], side: t[1], sym: "QQQ", px: t[3], qty: t[4], why: t[5], m}; });
+  const trend = Object.values(tg);
+  const eqAt = (k) => bt.usd?.[k - B_.i0];
   $("#rdxB").innerHTML = `<div id="rdxR"></div><div class="rdx-f">시각은 실제 5분봉(최근 60일)·1시간봉(최근 2년)으로 계산했고, 그보다 오래된 거래는 일봉으로 추정한 흐름입니다. 피어바이 알림은 장 마감 자료가 들어온 직후(뉴욕 16:05 무렵) 옵니다. 장중 체결은 증권 앱 체결 알림으로 확인합니다. 과거 계산이며 실제 체결은 증권사에서 확인하십시오.</div>`;
-  rp2Render($("#rdxR"), null, {rd: r, sym: S.inst, intra: INTRA, trend});
+  rp2Render($("#rdxR"), null, {rd: r, sym: S.inst, intra: INTRA, trend, mixw: bt.mixw, trades: bt.trades, eqAt});
 }
 
 function eduLessons() {
@@ -1107,7 +1150,7 @@ function todo() {
   const hold = (plan.hold || []).length > 0;
   const currentAfter = (plan.after || []).filter((o) => Date.parse(o.expires_at) > Date.now());
   // 11-29 사용자 'QQQ 매도가 먼저고 TQQQ 매수가 나중인데 매수가 먼저 뜬다(그날만이 아니라 전부)' → 실행 순서대로: 지금 시간외 → 장 시작 매도(자금 마련·200일선·대기 자금) → 단타 매도 주문 → 매수 → 장 마감 매도
-  const ordRank = (o) => o.expires_at ? 0 : o.side === "sell" && (o.how === "단타 자금 마련" || (plan.alloc || []).includes(o)) ? 1 : o.how === "보유기한" ? 5 : o.side === "sell" ? 2 : (plan.alloc || []).includes(o) ? 4 : 3;
+  const ordRank = (o) => o.expires_at ? (o.side === "sell" ? 0 : .5) : o.side === "sell" && (o.how === "단타 자금 마련" || (plan.alloc || []).includes(o)) ? 1 : o.how === "보유기한" ? 5 : o.side === "sell" ? 2 : (plan.alloc || []).includes(o) ? 4 : 3;
   const os = [...currentAfter, ...(plan.swing || []), ...(plan.alloc || [])].filter((o) => o.qty > 0).map((o, i) => [o, i]).sort((p, q) => ordRank(p[0]) - ordRank(q[0]) || p[1] - q[1]).map((x) => x[0]);
   // 11-27 밤 사용자 '알림을 누르면 자료를 보고 판단할 화면으로' → 할 일 맨 위에 근거 카드(공포·탐욕 · 조건 n/4 · 과거 같은 매수 성적 · 차트 바로 가기)
   const sgw = plan.signals || {}, fgw = sgw.fg, roomw = sgw.room ?? (sgw.max_regular_lots || 5), nmw = [sgw.fear, sgw.band, sgw.rsi == null ? null : sgw.rsi < 30, roomw > 0].filter((c) => c === true).length;
@@ -1537,8 +1580,8 @@ function diag() {   // 11-28 사용자 '무작정 +7.5% 면 팔라는 건 엉터
 let ALOG = null;
 function alertRows(p) {
   const L = (p.per || {})[S.inst] || [], md = (d) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : "";
-  return L.map(([k, s, px, v]) => k === "b" ? `<span class="up">▲ ${s} 매수 ${usd2(px)}</span> · ${v === .5 ? "반 묶음" : v === 1 ? "한 묶음" : v + "묶음"}`
-    : k === "s" ? `<span class="down">▼ ${s} 매도 ${usd2(px)}</span> · 보유 전량` : k === "fs" ? `<span class="down">▼ ${s} 시가 매도</span> · 단타 자금 마련` : k === "e" ? `<span class="down">▼ ${s} ${md(v)} 장 마감 매도</span> · 보유 기한`
+  return L.map(([k, s, px, v, f]) => k === "b" ? `<span class="up">▲ ${s} 매수 ${usd2(px)}</span> · ${v === .5 ? "반 묶음" : v === 1 ? "한 묶음" : v + "묶음"}`
+    : k === "s" ? `<span class="down">▼ ${s} 매도 ${usd2(px)}</span> · 보유 전량` : k === "fs" ? `<span class="down">▼ ${s} ${f === "ah" ? "시간외" : "시가"} 매도</span> · 단타 자금 마련` : k === "e" ? `<span class="down">▼ ${s} ${md(v)} 장 마감 매도</span> · 보유 기한`
     : k === "tb" ? `<span class="up">▲ ${s} 매수 ${usd2(px)}</span> · 200일선 위` : `<span class="down">▼ ${s} 매도 ${usd2(px)}</span> · 200일선 아래`);
 }
 function record() {

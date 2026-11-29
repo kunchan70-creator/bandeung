@@ -19,7 +19,7 @@ function v2text(p, set) {
   const rows = L.map(([k, s, px, v, f]) => k === "b" ? (f === "ah" ? `▲ ${s} 시간외 매수 ${usd(px)} 이하 · ${ahEnd} · 계좌 ${+(v * lot).toFixed(1)}%` : `▲ ${s} 매수 ${usd(px)} 이하 · ${open} · 계좌 ${+(v * lot).toFixed(1)}%(${unitW(v)})`)
     : k === "s" ? `▼ ${s} 매도 ${usd(px)} 이상 · 보유 전량 · ${open}`
     : k === "e" ? `▼ ${s} 보유 전량 매도 · 보유 기한 · 한국 ${md(new Date(Date.parse(v + "T00:00:00Z") + 864e5).toISOString().slice(0, 10))} ${kHM(v, 950)} 장 마감 전`
-    : k === "fs" ? `▼ ${s} 시가 매도 · 한국 ${kHM(p.sess, 570)} 장 시작 · 단타 자금 마련`
+    : k === "fs" ? (f === "ah" ? `▼ ${s} 시간외 매도 ${usd(px)} 이상 · ${ahEnd} · 단타 자금 마련(매수보다 먼저)` : `▼ ${s} 시가 매도 · 한국 ${kHM(p.sess, 570)} 장 시작 · 단타 자금 마련`)
     : k === "tb" ? `▲ ${s} 매수 ${usd(px)} 이하 · ${open} · 200일선 위`
     : `▼ ${s} 매도 ${usd(px)} 이상 · ${open} · 200일선 아래`);
   const title = rows.length ? `피어바이 · ${md(p.sess)} 주문 ${rows.length}건 · 지금 걸어 두십시오` : "피어바이 · 내 종목 주문 없음";
