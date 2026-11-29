@@ -175,7 +175,7 @@ table.sc td.best{font-weight:800;color:var(--ink)}table.sc td:not(:first-child):
 .hd{display:flex;align-items:center;justify-content:space-between;height:44px;max-width:520px;margin:0 auto}
 .hd-name{font-size:20px;font-weight:800;letter-spacing:-.5px}
 .hd-r{display:flex;align-items:center;gap:2px}
-.hd-inst{display:flex;align-items:center;gap:2px;font-size:15px;font-weight:700;padding:7px 8px 7px 12px;border-radius:12px;background:var(--card)}
+.hd-inst{display:flex;align-items:center;gap:5px;font-size:15px;font-weight:700;padding:5px 6px 5px 10px;border-radius:12px;background:#e8f3ff;border:1.5px solid #3182f6;color:#1b64da}
 .hd-inst svg,.li svg,.back svg{width:18px;height:18px;fill:none;stroke:var(--mute);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .hd-bell{position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--sub)}
 .hd-bell svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
@@ -314,7 +314,7 @@ table.sc td.best{font-weight:800;color:var(--ink)}table.sc td:not(:first-child):
 .faq-ol{margin:0 0 8px;padding-left:20px}.faq-ol li{margin:2px 0}
 .tour-stat{background:#f2f4f6;border:1px solid #e5e8eb;border-radius:20px;padding:22px 20px;text-align:center;animation:tourItem .44s both}
 .tour-stat>small{display:block;font-size:13px;color:#6b7684}.tour-stat>b{display:block;font-size:27px;font-weight:850;letter-spacing:-.6px;margin:6px 0 16px;color:#191f28}
-.tour-vs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.tour-vs span{background:#fff;border-radius:14px;padding:12px 8px}
+.tour-vs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.tour-vs>span{background:#fff;border-radius:14px;padding:12px 8px}
 .tour-vs small{display:block;font-size:12px;color:#8b95a1}.tour-vs em{display:block;font-style:normal;font-size:24px;font-weight:850;margin-top:2px;color:#4e5968}
 .tour-no{display:flex;align-items:center;justify-content:center;gap:7px;font-size:14px;color:#6b7684;margin:0 0 12px;cursor:pointer}
 .tour-no input{width:18px;height:18px;margin:0;accent-color:#3182f6}
@@ -472,5 +472,14 @@ em.hl{font-style:normal;font-weight:700;color:var(--ink);background:linear-gradi
 .ed-opts button{animation:tourItem .4s both}.ed-opts button:nth-child(2){animation-delay:.08s}.ed-opts button:nth-child(3){animation-delay:.16s}
 .ed-why{animation:tourItem .35s both}
 .cd-s{animation:tourItem .4s both}.cd-s:nth-child(2){animation-delay:.06s}.cd-s:nth-child(3){animation-delay:.12s}.cd-r{animation:tourItem .4s .18s both}
-.tour-stat{animation:tourItem .5s both}.tour-vs span{animation:tourItem .45s both}.tour-vs span:last-child{animation-delay:.15s}
+.tour-stat{animation:tourItem .5s both}.tour-vs>span{animation:tourItem .45s both}.tour-vs>span:last-child{animation-delay:.15s}
 .ed-cap,.ed-warn{animation:tourItem .4s .5s both}
+
+/* 11-28 머리글 '내 종목' 강조 · 온보딩 종목 흔들림 · 진단 · 재생 설명 */
+.hd-inst small{font-size:10px;font-weight:700;color:#3182f6;line-height:1}.hd-inst b{font-size:15px;font-weight:850;color:#191f28}.hd-inst em{font-style:normal;font-size:11px;font-weight:800;color:#fff;background:#3182f6;border-radius:6px;padding:1px 5px}.hd-inst svg{stroke:#3182f6!important}
+.tour-options button{align-items:center}.to-l{display:flex;flex-direction:column;gap:2px}.to-l small,.to-r small{font-size:11.5px;color:#6b7684}.to-r{display:flex;flex-direction:column;align-items:flex-end;gap:2px}.to-r b{color:#3182f6}
+.to-vol{font-style:normal;letter-spacing:1px;color:#f04452;font-size:13px}
+.dg-fb{font-size:14px;line-height:1.6;color:#333d4b;margin:6px 0 4px}.dg-fb .up{color:#f04452}.dg-fb .down{color:#3182f6}
+.dg-v{font-size:14px;line-height:1.65;color:#333d4b;margin-top:4px;word-break:keep-all}.dg-v .up{color:#f04452}.dg-v .down{color:#3182f6}
+.rp2-q{display:none}.rp2-q.on{display:block;background:#191f28;color:#fff;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.6;margin-bottom:6px;word-break:keep-all;animation:tourItem .3s both}.rp2-q .up{color:#ff8a94}.rp2-q .down{color:#7cb6ff}
+.hd-inst{padding:4px 4px 4px 9px;gap:2px}.hi-t{display:flex;flex-direction:column;align-items:flex-start;line-height:1.05}.hi-t small{font-size:9.5px}.hi-t b{display:flex;align-items:center;gap:4px;font-size:14.5px}.hi-t em{font-size:10px;padding:1px 4px}
