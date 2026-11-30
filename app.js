@@ -774,10 +774,12 @@ function etMs(ds, h, mi) {   // 뉴욕 벽시계 시각 → 실제 시각(ms). �
 const dayAdd = (ds, n) => { const d = new Date(ds + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const CAL = () => D?.cal || {holidays: [], early: []};
 const isSess = (ds) => { const w = new Date(ds + "T12:00:00Z").getUTCDay(); return w > 0 && w < 6 && !CAL().holidays.includes(ds); };
-const SEGC = {night: "#c4bdf6", pre: "#b7d4fb", reg: "#3182f6", aft: "#b7d4fb"};
+const SEGC = {night: "#c4bdf6", day: "#c4bdf6", pre: "#b7d4fb", reg: "#3182f6", aft: "#b7d4fb"};
 function sessDay(ds) {   // 거래일 ds 하루: 전날 20:00 ET ~ 그날 20:00 ET(밤 세션은 전날 21:00부터)
   const early = CAL().early.includes(ds), ch = early ? 13 : 16, pv = dayAdd(ds, -1), segs = [];
+  // 11-30 사용자 '뉴욕 11/27 17:00 닫고 11/29 일요일 20:00대부터 쭉 열려 있다' → 국내 증권사 주간거래(대체거래소, 뉴욕 20:00~04:00 = 한국 10:00~18:00)도 표시. 나스닥 밤 세션이 생기면 그것으로
   if (pv >= NIGHT_FROM) segs.push({k: "night", n: "밤 세션", a: etMs(pv, 21, 0), b: etMs(ds, 4, 0)});
+  else segs.push({k: "day", n: "주간거래", a: etMs(pv, 20, 0), b: etMs(ds, 4, 0)});
   segs.push({k: "pre", n: "프리마켓", a: etMs(ds, 4, 0), b: etMs(ds, 9, 30)}, {k: "reg", n: "정규장", a: etMs(ds, 9, 30), b: etMs(ds, ch, 0)},
             {k: "aft", n: "애프터마켓", a: etMs(ds, ch, 0), b: etMs(ds, early ? 17 : 20, 0)});
   return {ds, early, segs, reg: segs.find((x) => x.k === "reg"), w0: etMs(pv, 20, 0), w1: etMs(ds, 20, 0),
@@ -791,10 +793,10 @@ function dur(ms) { const m = Math.max(0, Math.round(ms / 6e4)), d = Math.floor(m
 // 11-27 밤 사용자 '24시간 시계는 직관성이 떨어진다, 12시간 시계 두 개로, 구간 이름은 시계 안에' → 낮 12시~밤 12시 / 밤 12시~낮 12시 두 문자판. 바늘은 지금이 속한 쪽에만
 // 11-27 밤 사용자 '공포 구간이면 시계도 붉게' → 공포(신호의 fear)일 때 빨강 계열
 let CLOCK_FEAR = false;
-const SEGF0 = {night: "#cdc6fa", pre: "#b7d4fb", reg: "#3182f6", aft: "#b7d4fb"}, SEGF1 = {night: "#ffd6da", pre: "#ffc2c8", reg: "#f04452", aft: "#ffc2c8"};
-const SEGT0 = {night: "#5b4ce0", pre: "#1b64da", reg: "#1b64da", aft: "#1b64da"}, SEGT1 = {night: "#d22d3c", pre: "#d22d3c", reg: "#d22d3c", aft: "#d22d3c"};
+const SEGF0 = {night: "#cdc6fa", day: "#cdc6fa", pre: "#b7d4fb", reg: "#3182f6", aft: "#b7d4fb"}, SEGF1 = {night: "#ffd6da", day: "#ffd6da", pre: "#ffc2c8", reg: "#f04452", aft: "#ffc2c8"};
+const SEGT0 = {night: "#5b4ce0", day: "#5b4ce0", pre: "#1b64da", reg: "#1b64da", aft: "#1b64da"}, SEGT1 = {night: "#d22d3c", day: "#d22d3c", pre: "#d22d3c", reg: "#d22d3c", aft: "#d22d3c"};
 const SEGF = new Proxy({}, {get: (_, k) => (CLOCK_FEAR ? SEGF1 : SEGF0)[k]}), SEGT = new Proxy({}, {get: (_, k) => (CLOCK_FEAR ? SEGT1 : SEGT0)[k]});
-const SEGN = {night: "밤", pre: "프리", reg: "정규장", aft: "애프터"};
+const SEGN = {night: "밤", day: "주간", pre: "프리", reg: "정규장", aft: "애프터"};
 const kHour = (ms) => { const s = kIso(ms); return +s.slice(11, 13) + +s.slice(14, 16) / 60; };
 function clip12(a, b, s) {   // 한국 시각 [a,b)(자정 넘김 가능)를 문자판 [s, s+12) 안으로 자른 조각들
   if (b <= a) b += 24; const out = [];
@@ -823,9 +825,9 @@ function clockHTML() {
   const now = Date.now(), M = sessFrom(now, (x) => now < x.segs.at(-1).b), R = sessFrom(now, (x) => now < x.reg.b);
   if (!M || !R) return `<div class="t2">장 달력을 확인할 수 없습니다.</div>`;
   const cur = M.segs.find((x) => now >= x.a && now < x.b), et = etParts(now), wkend = !cur && (et.wd === "Sat" || et.wd === "Sun");
-  const st = cur ? cur.n + " 거래 중" : wkend ? "주말 휴장" : !isSess(et.ds) && now < M.w0 ? "휴장일" : "장 닫힘";
+  const st = cur ? cur.n + (cur.k === "day" ? " 중" : " 거래 중") : wkend ? "주말 휴장" : !isSess(et.ds) && now < M.w0 ? "휴장일" : "장 닫힘";
   const open = now >= R.reg.a, ki = kIso(now), night0 = etMs(NIGHT_FROM, 21, 0);
-  const ph = M.segs.some((x) => x.k === "night") ? null : [kHour(etMs(dayAdd(M.ds, -1), 21, 0)), kHour(etMs(M.ds, 4, 0))];
+  const ph = M.segs.some((x) => x.k === "night" || x.k === "day") ? null : [kHour(etMs(dayAdd(M.ds, -1), 21, 0)), kHour(etMs(M.ds, 4, 0))];
   const half = kHour(now) >= 12 ? 12 : 0, d = dial12(half, M, now, cur, ph);   // 11-27 밤 사용자: 시계는 하나 — 지금이 오전이면 오전 12시간, 오후면 오후 12시간
   return `<div class="dl-w"><div class="dl-one">${d.svg}<span>${half ? "오후" : "오전"}</span></div>
     <div class="dl-r"><span class="mk-st ${cur ? cur.k : "off"}">${st}</span><div class="dl-now">${ki.slice(11, 16)}<small>:${ki.slice(17, 19)}</small></div>
