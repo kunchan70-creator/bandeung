@@ -1632,7 +1632,7 @@ function render() {
   pills();
   document.querySelectorAll("#tabs button").forEach((b) => { b.classList.toggle("on", b.dataset.tab === S.tab); b.onclick = () => go(b.dataset.tab); });
   if(S.inst!=="TQQQ"&&!rawData?.variants?.[S.inst]) { $("#view").innerHTML=wait(`${S.inst} 조합 자료를 기다리고 있습니다. 자료가 갱신되면 다시 표시됩니다.`); return; }
-  try { (PAGES[S.tab] || home)(); setTimeout(maybeCoach, 700); }
+  try { (PAGES[S.tab] || home)(); const sb = staleBar(); if (sb) $("#view").insertAdjacentHTML("afterbegin", sb); setTimeout(maybeCoach, 700); }
   catch (e) {   // 오류 문구 대신 다시 그리기(1회), 그래도 안 되면 홈으로
     console.error(e);
     if (!render._retry) { render._retry = true; setTimeout(() => { render(); render._retry = false; }, 800); }
@@ -1659,7 +1659,34 @@ function firstGuide() { if (tourDue() && tourPage < 0) openTour(); else maybeEnt
 window.onAndroidData = (ok) => { if (ok) return fromAndroid(); if (!D) tokenCard(AND.lastError()); };
 window.onAndroidHist = () => { const s = AND.getHist && AND.getHist(); if (s) { try { histReady(JSON.parse(s)); render(); } catch (e) {} } };
 window.goBackTab = () => { if(tourPage>0){openTour(tourPage-1);return true;} if(tourPage===0){$("#tourSkip").click();return true;} if (S.tab !== "home") { go("home"); return true; } return false; };
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && D) liveTick(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && D) { liveTick(); refreshData(); } });
+// 12-01 사용자 '차트가 11/27 에 끝나 있다 · 몇 번째냐 · 다시는 없게' → 원인: 자료를 앱을 처음 켤 때 한 번만 받음(폰에서 앱을 닫지 않고 다시 열면 며칠 전 자료 그대로).
+// 이제: 다시 열 때 + 열려 있는 동안 10분마다 작은 자료(app_data)를 확인 → 바뀌었으면 바꾸고, 차트 자료(hist_ver)가 바뀌었으면 큰 자료도 다시 받음. 창(교육·자세히 보기·설정)이 열려 있으면 닫힐 때 다시 그림.
+let refreshing = false, pendingRender = false;
+const modalOpen = () => ($("#tour") && !$("#tour").hidden) || ($("#rdx") && !$("#rdx").hidden) || ($("#sheet") && !$("#sheet").hidden);
+function refreshData() {
+  if (refreshing || AND || !rawData) return; refreshing = true;
+  fetch(dataUrl(), {cache: "no-cache"}).then((r) => r.json()).then((d) => {
+    const newData = d.made_at !== rawData.made_at || d.last_close !== rawData.last_close, newHist = d.hist_ver && d.hist_ver !== rawData.hist_ver;
+    if (!newData && !newHist && !(H && H.last < d.last_close)) return;
+    rawData = d;
+    const done = () => { selectModels(); if (modalOpen()) pendingRender = true; else render(); };
+    if (newHist || (H && H.last < d.last_close)) return fetch(histUrl(), {cache: "no-cache"}).then((r) => r.json()).then((h) => { rawHist = h; done(); });
+    done();
+  }).catch(() => {}).finally(() => { refreshing = false; });
+}
+setInterval(() => { if (document.visibilityState === "visible") refreshData(); if (pendingRender && !modalOpen()) { pendingRender = false; render(); } }, 10 * 60e3);
+setInterval(() => { if (pendingRender && !modalOpen()) { pendingRender = false; render(); } }, 3e3);
+// 자료가 늦었는지: 장 마감 뒤 1시간 30분이 지났는데도 그 종가가 없으면 화면 위에 띠
+function staleBar() {
+  if (!D || !CAL) return "";
+  const now = Date.now(); let ds = etParts(now).ds, want = null;
+  for (let i = 0; i < 10 && !want; i++, ds = dayAdd(ds, -1)) if (isSess(ds) && sessDay(ds).reg.b + 90 * 60e3 <= now) want = ds;
+  const hl = H?.last;
+  if (want && D.last_close < want) return `<div class="stale">자료가 늦었습니다 · ${ymd(D.last_close).slice(5)} 종가 기준(${ymd(want).slice(5)} 종가가 아직 없음) <button onclick="location.reload()">다시 불러오기</button></div>`;
+  if (hl && hl < D.last_close) { refreshData(); return `<div class="stale">차트 자료를 새로 받는 중입니다(${ymd(hl).slice(5)} → ${ymd(D.last_close).slice(5)})</div>`; }
+  return "";
+}
 // ── 화면 안내(11-27 밤 사용자 '집셈 결과표 안내처럼'): 실제 칸을 밝게 비추고 한 문장 + 쓰는 법. '다시 보지 않기'를 눌러야만 그 화면 안내가 사라짐(방문마다 한 번) ──
 let COACH = null; const cmDone = new Set();
 const HL = (t) => `<em class="hl">${t}</em>`;
