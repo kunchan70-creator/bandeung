@@ -563,3 +563,9 @@ em.hl{font-style:normal;font-weight:700;color:var(--ink);background:linear-gradi
 .ow span.on.aft,.ow span.on.pre{background:#b7d4fb;color:#1b64da}.ow span.on.day,.ow span.on.night{background:#cdc6fa;color:#5b4ce0}.ow span.on.reg{background:#3182f6;color:#fff}
 .ow-t{font-size:12.5px;color:#4e5968;margin-bottom:4px;word-break:keep-all}.ow-t b{color:#191f28}
 .ed-win{display:flex;flex-direction:column;gap:2px;text-align:left}.ed-win>small{font-size:12.5px;font-weight:700;color:#4e5968;margin-top:8px}
+
+/* 12-01 유효 시간 칩 · 끝난 주문/알림 */
+.vc{display:inline-block;font-size:12px;font-weight:700;border-radius:8px;padding:3px 8px;background:#e8f3ff;color:#1b64da;margin:8px 0 2px;font-variant-numeric:tabular-nums}
+.vc.soon{background:#fff1e6;color:#e8590c}.vc.off{background:#f2f4f6;color:#8b95a1}
+.tk.off{opacity:.55}.tk.off .tk-big,.tk.off .tk-g b{text-decoration:line-through;text-decoration-color:#8b95a1}.tk.off .tk-cp{display:none}
+.rc-a .vc{margin:4px 0 4px}.rc-a.off{opacity:.55}.rc-a.off .rc-l{text-decoration:line-through;text-decoration-color:#adb5bd}
