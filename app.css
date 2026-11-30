@@ -556,3 +556,10 @@ em.hl{font-style:normal;font-weight:700;color:var(--ink);background:linear-gradi
 .rp2[data-f="alert"] .rp2-v #rp2S{opacity:.35}
 .rs-card.act .rs-tag{background:#3182f6}
 .mk-st.day{background:#efedff;color:#5b4ce0}
+
+/* 12-01 주문 체결 장 띠(시계 색) */
+.ow{display:flex;gap:3px;margin:10px 0 4px}.ow span{flex:1;border-radius:8px;padding:5px 4px;background:#f2f4f6;color:#b0b8c1;text-align:center;line-height:1.25;min-width:0}
+.ow span b{display:block;font-size:12px}.ow span small{font-size:10.5px}
+.ow span.on.aft,.ow span.on.pre{background:#b7d4fb;color:#1b64da}.ow span.on.day,.ow span.on.night{background:#cdc6fa;color:#5b4ce0}.ow span.on.reg{background:#3182f6;color:#fff}
+.ow-t{font-size:12.5px;color:#4e5968;margin-bottom:4px;word-break:keep-all}.ow-t b{color:#191f28}
+.ed-win{display:flex;flex-direction:column;gap:2px;text-align:left}.ed-win>small{font-size:12.5px;font-weight:700;color:#4e5968;margin-top:8px}

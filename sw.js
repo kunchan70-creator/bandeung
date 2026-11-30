@@ -1,5 +1,5 @@
 // 설치형 웹앱용. 화면 파일은 새 것 먼저(안 되면 저장본), 자료는 항상 새로(안 되면 저장본).
-const C = "bd-v10";
+const C = "bd-v11";
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(C).then((c) => c.addAll(["./", "app.css", "app.js", "chart.js", "manifest.json", "icons/icon-192.png"]).catch(() => {}))); });
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 // 11-27 푸시: 서버(Cloudflare bandeung-push)는 내용 없이 깨우기만 → 최신 알림을 받아서 띄움
@@ -23,7 +23,7 @@ function v2text(p, set) {
       : k === "e" ? `▼ ${s} 보유 전량 매도 · 오늘 장 마감 전(보유 기한)`
       : k === "fs" ? (p.part === "am" ? `▼ ${s} 매도 ${usd(px)} 이상 · 매수 자금(먼저)` : `▼ ${s} 시가 매도 · 매수 자금`)
       : k === "tb" ? `▲ ${s} 매수 ${usd(px)} 이하 · 200일선 위` : `▼ ${s} 매도 ${usd(px)} 이상 · 200일선 아래`);
-    const t2 = p.part === "am" ? `피어바이 · 지금 애프터마켓(한국 ${kHM(p.close, 1200)}까지) · ${r2.length}건` : `피어바이 · 오늘 밤 정규장(한국 ${kHM(p.sess, 570)} 시작) · ${r2.length}건`;
+    const t2 = p.part === "am" ? `피어바이 · 지금 주문 · 정규장 전(한국 ${kHM(p.sess, 570)})까지 · ${r2.length}건` : `피어바이 · 오늘 밤 정규장(한국 ${kHM(p.sess, 570)} 시작) · ${r2.length}건`;
     return {title: r2.length ? t2 : "피어바이 · 내 종목 주문 없음", body: (r2.length ? r2.join("\n") : `${inst}는 새 주문이 없습니다`) + `\n내 설정: ${inst} · 1회 매수 ${lot}%`, has: r2.length > 0};
   }
   const rows = L.map(([k, s, px, v, f]) => k === "b" ? (f === "ah" ? `▲ ${s} 매수 ${usd(px)} 이하 · ${ahEnd} · 계좌 ${+(v * lot).toFixed(1)}%` : `▲ ${s} 매수 ${usd(px)} 이하 · ${open} · 계좌 ${+(v * lot).toFixed(1)}%`)

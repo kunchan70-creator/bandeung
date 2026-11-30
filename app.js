@@ -533,7 +533,7 @@ function rp3Steps(st) {
     // 걸려 있는 매도 주문 = 지난 저녁 알림 값, 또는 장 시작 체결 때 바로 고친 값(그 외엔 아직 안 건 것)
     st.ev.filter((e) => e.kind === "b" && e.i === i && e.y.t === 0 && !e.y.after).forEach((e) => { lastTgt = rp2Line(st.ev.filter((q) => q.kind === "b" && q.T <= e.T + 1e-9).map((q) => q.y), tp).tgt; });
     x.q.filter((y) => y.m >= 960).forEach((y) => am.push({s: "s", t: `QQQ ${qa(y)} 매도`, k: `${sym} 매수 자금 · 먼저`}));
-    if (ah.length) am.push({s: "b", t: `${sym} ${uS(ah)} 매수`, k: `$${(Math.floor(ah[0].px * 1.005 * 100) / 100).toFixed(2)} 이하 · ${speed(ah[0])}`});
+    if (ah.length) am.push({s: "b", t: `${sym} ${uS(ah)} 매수`, k: `$${(Math.floor(ah[0].px * 1.005 * 100) / 100).toFixed(2)} 이하면 애프터·주간·프리 어디서든 · ${speed(ah[0])}`});
     if (nx) {
       nx.q.filter((y) => y.m < 960).forEach((y) => { const fund = /단타 자금/.test(y.why); pm.push({s: y.side === "b" ? "b" : "s", t: `QQQ ${qa(y)} ${y.side === "b" ? "매수" : "매도"}`, k: fund ? `장 시작 시가 · ${sym} 매수 자금` : `장 시작 · ${qWhy(y)}`}); });
       const held = rp2Line(st.ev.filter((e) => e.kind === "b" && e.i <= i).map((e) => e.y), tp);
@@ -546,7 +546,7 @@ function rp3Steps(st) {
     }
     if (first && (am.length || pm.length)) {   // 첫 장면: 장 마감 순간 QQQ 가 얼마나 빠졌나
       const dd = H.qdd?.[x.k]; out.push({T: i + PH.P1 + .003, tone: "info", tag: "공포", time: "", title: `QQQ가 크게 빠지는 중${dd != null ? ` · 고점 대비 ${pct(dd)}` : ""}`, sub: "장 마감 · 위 지표 숫자로 매수 조건을 확인합니다"}); first = false; }
-    if (am.length) out.push({T: i + st.PA + .006, tone: "act", tag: "아침 알림", focus: "alert", time: kt(x.d, RP_ALERT), title: `애프터마켓 주문 · ${kt(x.d, 1200).split(" ")[1]}까지`, rows: am});
+    if (am.length) out.push({T: i + st.PA + .006, tone: "act", tag: "아침 알림", focus: "alert", time: kt(x.d, RP_ALERT), title: `지금 주문 · 정규장 전(${nx ? kt(nx.d, 570).split(" ")[1] : ""})까지`, rows: am});
     if (pm.length) out.push({T: i + 1 + PH.P0 * .4, tone: "act", tag: "저녁 알림", focus: "alert", time: kt(nx.d, 420), title: `정규장 주문 · 오늘 밤 ${kt(nx.d, 570).split(" ")[1]} 시작`, rows: pm});
   }
   const groups = []; st.ev.forEach((e) => { const g = groups.at(-1); if (g && g.kind === e.kind && e.kind === "b" && Math.abs(g.T - e.T) < 1e-6) g.list.push(e); else groups.push({kind: e.kind, T: e.T, list: [e]}); });
@@ -607,9 +607,11 @@ function eduLessons() {
       art: `<div class="ed-two"><div><b>빠른 하락</b>${box(1)}<small>계좌의 ${L}%</small></div><div><b>느린 하락</b>${box(0, true)}<small>계좌의 ${L / 2}%</small></div></div>`},
     {h: "매수하자마자<br>매도 주문을 겁니다", p: `기다리면 오르는 것이 아닙니다. 매수가 체결되면 평균 단가 <b>+${T}%</b>에 지정가 매도 주문을 겁니다. 자는 동안 체결된 매수는 장 마감 뒤 알림이 새 매도 가격을 알려 줍니다. 체결될 때까지 유지합니다.`,
       art: `<div class="ed-flow"><div><em class="up">▲</em><b>$100.00</b><small>매수 체결</small></div><i>→</i><div><em class="down">▼</em><b>$${(100 * (1 + T / 100)).toFixed(2)}</b><small>바로 매도 주문</small></div></div>`},
+    {h: "알림은 두 번,<br>주문하는 장이 다릅니다", p: `<b>아침 알림</b>(장 마감 직후)은 종가로 이미 정한 매수입니다. 정규장이 열리기 전까지 그 가격 이하면 애프터·주간·프리 어디서 사도 같습니다. <b>저녁 알림</b>은 정규장에서 그 가격까지 와야 사는 주문이라 정규장 주문으로 겁니다.`,
+      art: `<div class="ed-win"><small>아침 알림 · 장 마감 매수</small>${winStrip("pre", "2026-11-30", "2026-12-01")}<small>저녁 알림 · 지정가 주문</small>${winStrip("reg", "2026-11-30", "2026-12-01")}</div>`},
     {h: "10거래일 안에<br>정리합니다", p: `마지막 매수일부터 <b>10거래일</b> 안에 목표가에 닿지 않으면, 그날 장 마감에 손익과 관계없이 전량 매도합니다. 레버리지는 오래 들고 있을수록 손실이 커질 수 있습니다.`,
       art: `<div class="ed-days">${Array.from({length: 10}, (_, i) => `<i style="--k:${i}" class="${i === 9 ? "end" : ""}">${i + 1}</i>`).join("")}</div><div class="ed-cap">10일째 장 마감 = 정리</div>`},
-    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +7.5%). ${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}차트는 기준인 <b>QQQ</b>입니다. 알림은 아침(애프터마켓)과 저녁(오늘 밤 정규장) 두 번 옵니다. 멈추면 읽고 <b>계속</b>을 누르십시오.`, replay: true},
+    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +7.5%). ${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}차트는 기준인 <b>QQQ</b>입니다. 알림은 아침(정규장 전까지 매수)과 저녁(오늘 밤 정규장) 두 번 옵니다. 멈추면 읽고 <b>계속</b>을 누르십시오.`, replay: true},
     {h: "평소에는<br>200일선을 따릅니다", p: `QQQ가 200일선 위로 확실히 올라서면 <b>QQQ 매수</b>, 확실히 내려가면 <b>매도 후 현금 대기</b>입니다. 공포 단타가 끝나도 <b>10거래일</b>은 현금으로 기다렸다가 QQQ를 다시 매수합니다. 이 주문도 알림으로 옵니다.`,
       art: `<div class="tour-checklist"><div style="--i:0"><b>200일선 위</b><span>QQQ 보유</span></div><div style="--i:1"><b>200일선 아래</b><span>현금 대기</span></div></div>`},
     {h: "손실도<br>날 수 있습니다", p: `과거 성적은 미래를 보장하지 않습니다.${sc ? ` 과거 공포 단타를 보유하는 동안 계좌는 최대 <b>${pct(sc.sw_acc_worst, 0)}</b>까지 평가손실이 났습니다.` : ""} 감당할 수 있는 비중으로 시작하십시오.`,
@@ -770,6 +772,15 @@ function dial12(s, M, now, cur, nightPh) {
   if (on) { const h = hn - s, [hx, hy] = pt(h, R - W / 2 - 22), [mx, my] = [C + (R - W / 2 - 6) * Math.cos(((hn % 1) * 60 / 60) * 2 * Math.PI - Math.PI / 2), C + (R - W / 2 - 6) * Math.sin(((hn % 1) * 60 / 60) * 2 * Math.PI - Math.PI / 2)];
     g += `<line x1="${C}" y1="${C}" x2="${mx.toFixed(1)}" y2="${my.toFixed(1)}" stroke="#4e5968" stroke-width="2" stroke-linecap="round"/><line x1="${C}" y1="${C}" x2="${hx.toFixed(1)}" y2="${hy.toFixed(1)}" stroke="#191f28" stroke-width="3.6" stroke-linecap="round"/><circle cx="${C}" cy="${C}" r="3.6" fill="#191f28"/>`; }
   return {svg: g + `</svg>`, on};
+}
+// 12-01 사용자 '종가로 정한 장 마감 매수는 애프터·주간·프리 어디서든 그 가격 이하면 사도 된다 · 시계를 보여 주며 말해야' →
+// 주문 하나가 체결돼도 되는 장을 시계와 같은 색 띠로(애프터 → 주간 → 프리 → 정규장). pre = 장 마감 매수처럼 정규장 전까지 / reg = 정규장만
+function winStrip(kind, lastDs, nextDs) {
+  if (!lastDs || !nextDs || !CAL) return "";
+  const a = sessDay(lastDs).segs.find((x) => x.k === "aft"), n = sessDay(nextDs), segs = [a, ...n.segs.filter((x) => x.k !== "aft")].filter(Boolean);
+  const ok = (k) => kind === "pre" ? k !== "reg" : k === "reg";
+  return `<div class="ow">${segs.map((x) => `<span class="${x.k}${ok(x.k) ? " on" : ""}"><b>${SEGN[x.k]}</b><small>${kHM(x.a)}</small></span>`).join("")}</div>
+    <div class="ow-t">${kind === "pre" ? `<b>정규장 시작(${kHM(n.reg.a)}) 전까지</b> 이 가격 이하면 언제 사도 같습니다` : `<b>정규장(${kHM(n.reg.a)}~${kHM(n.reg.b)})</b>에서만 체결되게 주문하십시오`}</div>`;
 }
 function clockHTML() {
   const now = Date.now(), M = sessFrom(now, (x) => now < x.segs.at(-1).b), R = sessFrom(now, (x) => now < x.reg.b);
@@ -1097,7 +1108,7 @@ const WHY = [
   ["전일 종가 지정가", "신규 매수(전일 종가 지정가)", "매수 조건이 모두 충족된 채 마감했습니다. 다음 거래일에 전일 종가 이하에서 체결되도록 내 1회 매수 비중만큼(느린 하락이면 절반) 지정가 매수합니다."],
   ["RSI30 지정가", "신규 매수(과매도 지정가)", "공포 구간이지만 아직 충분히 과매도되지 않았습니다. QQQ가 과매도 가격까지 내려와야 체결되도록 그 가격을 이 종목 가격으로 환산해 지정가 매수합니다."],
   ["RSI26 지정가", "신규 매수(대기 지정가)", "공포 구간이 아닐 때는 더 낮은 가격에서만 체결되도록 대기 주문을 겁니다."],
-  ["시간외 매수", "애프터마켓 매수", "장 마감 숫자로 매수 조건이 맞았습니다. 장 마감 직후 애프터마켓(한국 06:00~10:00, 서머타임 05:00~09:00)에 종가 +0.5% 이하 지정가로 매수합니다."],
+  ["시간외 매수", "장 마감 매수", "장 마감 숫자로 매수 조건이 맞았습니다. 종가로 이미 정한 매수라서, 다음 정규장 시작 전까지 종가 +0.5% 이하면 애프터마켓·주간거래·프리마켓 어디서 사도 같습니다."],
   ["단타 자금 마련", "단타 자금 마련 매도", "200일선 위라 현금이 없을 때, 단타 매수에 쓸 만큼 QQQ를 장 시작에 시가로 매도합니다. 단타 매수와 같이 장 시작 전에 걸어 두면 됩니다. 단타가 체결되지 않으면 그 돈은 현금으로 두고, 단타가 끝나거나 체결이 없으면 10거래일 뒤 QQQ를 다시 매수합니다."],
   ["대기자금 매도", "대기자금 매도", "추세 매수(QQQ)에 쓸 자금을 마련하기 위해 대기 중인 단기국채를 매도합니다."],
   ["추세 매수", "추세 매수", "QQQ가 200일 이동평균선 위로 확실히 올라서 상승 추세로 전환되었습니다. 다음 거래일에 QQQ를 목표 비중까지 매수합니다(전일 종가 +2% 이내 지정가)."],
@@ -1159,6 +1170,7 @@ function todo() {
         <div><span>주문 시간</span><b>${when}</b></div>
         ${px && !hold ? `<div><span>예상 금액</span><b>${usd2(mine * o.limit)}</b></div>` : ""}
       </div>
+      ${winStrip(o.expires_at ? "pre" : "reg", D.last_close, D.next_session)}
       ${mine < planned && !hold ? `<div class="t2">계획 ${planned}주 중 주문 가능 달러 한도만큼</div>` : ""}
       ${!o.limit ? `<div class="t2">${o.how === "단타 자금 마련" ? "장 시작 시가로 매도합니다 · 단타가 체결되지 않아도 현금으로 둡니다" : "목표가 매도 주문을 취소한 뒤 넣습니다"}</div>` : ""}
       ${q && o.limit ? `<div class="tk-q">현재가 ${usd2(q.c)} · 주문가까지 <b class="${cls(o.limit / q.c - 1)}">${pct(o.limit / q.c - 1)}</b></div>` : ""}
