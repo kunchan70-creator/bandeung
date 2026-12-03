@@ -137,6 +137,7 @@ function todayBar(p) {
   return {day, o, h: Math.max(h, c), l: Math.min(l, c), c, prev: m.chartPreviousClose ?? m.previousClose, time: m.regularMarketTime};
 }
 async function refreshQuote(sym) { const p = parseY(await liveGet(sym, "1d")); if (p) LQ[sym] = Object.assign(todayBar(p), {intra: p}); return LQ[sym]; }
+const fgNow = (g) => LQ.FG?.v ?? D.fg_now?.v ?? g.fg;   // 12-04 표기는 늘 최신 값(실시간 → 봇이 받은 최신 → 종가)
 async function refreshFG() { const j = await liveGet("FG", "1d"); if (j && j.fg != null) LQ.FG = {v: j.fg, at: j.at}; }
 
 // 계좌 구성
@@ -824,13 +825,13 @@ function home() {
   const n = (plan.swing || []).length + (plan.alloc || []).length;
   let html = "";
   // 0) 공포·탐욕지수 게이지(11-27 밤 '피어바이' 시안) + 매수 조건 요약
-  { const sg = plan.signals || {}, fgv = LQ.FG?.v ?? sg.fg, live = LQ.FG?.v != null, room = sg.room ?? (sg.max_regular_lots || 5);
+  { const sg = plan.signals || {}, fgv = fgNow(sg), live = LQ.FG?.v != null, room = sg.room ?? (sg.max_regular_lots || 5);
     const lab = fgv == null ? ["자료 없음", "na"] : fgv < 25 ? ["극심한 공포", "xf"] : fgv < 45 ? ["공포", "f"] : fgv <= 55 ? ["중립", "n"] : fgv <= 75 ? ["탐욕", "g"] : ["극심한 탐욕", "xg"];
     const C = 110, Y = 112, Rr = 88, pt = (v, r) => { const a = Math.PI * (1 - v / 100); return [C + r * Math.cos(a), Y - r * Math.sin(a)]; };
     const arc = (v0, v1) => { const [x0, y0] = pt(v0, Rr), [x1, y1] = pt(v1, Rr); return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${Rr} ${Rr} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
     const [t1x, t1y] = pt(30, Rr + 14), [t2x, t2y] = pt(30, Rr - 14), [lx, ly] = pt(30, Rr + 26);
     const cs = [sg.fear, sg.band, sg.rsi == null ? null : sg.rsi < 30, room > 0], nm = cs.filter((c) => c === true).length;
-    html += `<div class="card fg-card"><div class="fg-h"><b>공포·탐욕지수</b><span class="${live ? "lv" : ""}">${live ? "실시간" : ymd(sg.date).slice(5) + " 종가"}</span><button class="fg-sh" id="fgShare" aria-label="오늘의 공포 리포트 공유"><svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M5 12.5V19a1.5 1.5 0 001.5 1.5h11A1.5 1.5 0 0019 19v-6.5"/></svg></button></div>
+    html += `<div class="card fg-card"><div class="fg-h"><b>공포·탐욕지수</b><span class="${live ? "lv" : ""}">${live ? "실시간" : D.fg_now ? kst(D.fg_now.at).slice(5) : ymd(sg.date).slice(5) + " 종가"}</span><button class="fg-sh" id="fgShare" aria-label="오늘의 공포 리포트 공유"><svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M5 12.5V19a1.5 1.5 0 001.5 1.5h11A1.5 1.5 0 0019 19v-6.5"/></svg></button></div>
       <div class="fg-g"><svg viewBox="0 0 220 128" aria-hidden="true">
         ${Array.from({length: 60}, (_, i) => `<path d="${arc(i * 100 / 60, (i + 1) * 100 / 60 + .4)}" fill="none" stroke="${fgCol((i + .5) * 100 / 60)}" stroke-width="18"/>`).join("")}
         ${(() => { const [ax, ay] = pt(0, Rr), [bx, by] = pt(100, Rr); return `<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="9" fill="${fgCol(0)}"/><circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="9" fill="${fgCol(100)}"/>`; })()}
@@ -1158,7 +1159,7 @@ function todo() {
   const ordRank = (o) => (validTo(o, dueO) != null && validTo(o, dueO) <= Date.now() ? 9 : 0) + (o.expires_at ? (o.side === "sell" ? 0 : .5) : o.side === "sell" && (o.how === "단타 자금 마련" || (plan.alloc || []).includes(o)) ? 1 : o.how === "보유기한" ? 5 : o.side === "sell" ? 2 : (plan.alloc || []).includes(o) ? 4 : 3);
   const os = [...currentAfter, ...(plan.swing || []), ...(plan.alloc || [])].filter((o) => o.qty > 0).map((o, i) => [o, i]).sort((p, q) => ordRank(p[0]) - ordRank(q[0]) || p[1] - q[1]).map((x) => x[0]);
   // 11-27 밤 사용자 '알림을 누르면 자료를 보고 판단할 화면으로' → 할 일 맨 위에 근거 카드(공포·탐욕 · 조건 n/4 · 과거 같은 매수 성적 · 차트 바로 가기)
-  const sgw = plan.signals || {}, fgw = sgw.fg, roomw = sgw.room ?? (sgw.max_regular_lots || 5), nmw = [sgw.fear, sgw.band, sgw.rsi == null ? null : sgw.rsi < 30, roomw > 0].filter((c) => c === true).length;
+  const sgw = plan.signals || {}, fgw = fgNow(sgw), roomw = sgw.room ?? (sgw.max_regular_lots || 5), nmw = [sgw.fear, sgw.band, sgw.rsi == null ? null : sgw.rsi < 30, roomw > 0].filter((c) => c === true).length;
   const scw = H?.bt?.assume?.score?.krw?.B; if (!H) needHist(() => S.tab === "todo" && render());
   const whyCard = `<div class="card tw"><div class="tw-g"><div><small>공포·탐욕</small><b style="color:${fgw == null ? "var(--ink)" : fgCol(fgw)}">${fgw == null ? "-" : Math.round(fgw)}</b></div>
       <div><small>매수 조건</small><b>${nmw}/4</b></div><div><small>과거 같은 매수</small><b>${scw ? `${Math.round(scw.sw_n * scw.sw_win)}/${scw.sw_n}` : "…"}</b></div></div>
@@ -1392,7 +1393,7 @@ function signal() {
   let html = `<div class="card sg"><div class="sg-h"><div><div class="t2">${ymd(g.date)} 종가 · ${S.inst}</div><div class="sg-v ${ready ? "up" : ""}">매수 조건 ${nMet}/4</div></div>
       <button class="secondary" id="signalTodo">주문 보기</button></div>
     <div class="sg-need">${need}${!ready && rsiOk === false && fear !== false && g.band ? `<span>${toQ(w.close_buy_qqq || g.rsi30_qqq).slice(3)}</span>` : ""}</div>
-    ${sgRow(fear, "공포", `VIX ${num(g.vix, 1)} · 공포탐욕 ${g.fg != null ? Math.round(g.fg) : "-"}`, "")}
+    ${sgRow(fear, "공포", `VIX ${num(g.vix, 1)} · 공포탐욕 ${fgNow(g) != null ? Math.round(fgNow(g)) : "-"}`, g.fg != null && Math.round(fgNow(g)) !== Math.round(g.fg) ? `${ymd(g.date).slice(5)} 종가 기준 ${Math.round(g.fg)}` : "")}
     ${sgRow(g.band, "하락 폭", `1년 고점 대비 ${pct(g.dd)}`, "")}
     ${sgRow(rsiOk, "과매도", `RSI ${num(g.rsi, 1)}`, "")}
     ${sgRow(room > 0, "남은 한도", `계좌 ${uWord(+room)} / ${uWord(cap)}`, g.units ? `계좌 ${uWord(+g.units)} 보유 중` : "")}
@@ -1494,7 +1495,7 @@ function inviteShare() { shareIt("피어바이", "나스닥이 공포에 빠질 
 
 // ① 오늘의 공포 리포트(글 + 이미지 공유)
 function reportData() {
-  const g = D.accounts[S.prof].plan?.signals || {}, fg = LQ.FG?.v ?? g.fg, room = g.room ?? 5;
+  const g = D.accounts[S.prof].plan?.signals || {}, fg = fgNow(g), room = g.room ?? 5;
   const nm = [g.fear, g.band, g.rsi == null ? null : g.rsi < 30, room > 0].filter((x) => x === true).length;
   let ytd = null;
   if (H) { const bt = H.bt.assume, xs = H.dates.slice(bt.i0), y = xs.at(-1).slice(0, 4), j = xs.findIndex((d) => d.startsWith(y)), p = Math.max(0, j - 1), vb = vals("assume", "B", "krw"), vq = bt.acc.qqq.krw;
