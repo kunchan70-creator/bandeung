@@ -111,6 +111,10 @@
       (p.hlines || []).forEach((h) => { if (h.fit) take(h.y); });
       (p.fix || []).forEach(take);
       if (!isFinite(lo)) { lo = 0; hi = 1; }
+      // edge 선(주문선): 범위를 60% 넘게 늘리지 않으면 보이게 넣음, 더 멀면 끝 이름표로만
+      const f = p.log ? Math.log : (v) => v, sp = f(hi) - f(lo) || 1;
+      (p.hlines || []).filter((h) => h.edge && h.y > 0).sort((u, v) => Math.abs(f(u.y) - f(lo)) - Math.abs(f(v.y) - f(lo))).forEach((h) => {
+        if (h.y < lo && f(hi) - f(h.y) <= sp * 1.6) lo = h.y; else if (h.y > hi && f(h.y) - f(lo) <= sp * 1.6) hi = h.y; });
       const lab = (p.markers || []).some((m) => m.label && m.i >= a && m.i <= b) ? 2.2 : 1;   // 매수 표시 아래 묶음 수 숫자가 잘리지 않게 아래 여백을 더
       if (p.log) { const L = Math.log(lo), H = Math.log(hi), pad = (H - L || .1) * .07; return [Math.exp(L - pad * lab), Math.exp(H + pad)]; }
       const pad = (hi - lo || Math.abs(hi) || 1) * .08; if (!p.min0 && lab > 1) lo -= pad * (lab - 1); return [p.min0 ? Math.min(0, lo) : lo - pad, hi + pad];
@@ -159,13 +163,24 @@
         tk.forEach((v) => { const y = Y(v); if (y < bx.y0 + 4 || y > bx.y1 - 6) return; g.strokeStyle = C.line; g.beginPath(); g.moveTo(0, y + .5); g.lineTo(pw, y + .5); g.stroke(); g.fillStyle = C.mute; g.fillText(fmt(v), pw + 6, y); });
         g.save(); g.beginPath(); g.rect(0, bx.y0, pw, bx.y1 - bx.y0); g.clip();
         // 기준선
+        const labs = [];
         (p.hlines || []).forEach((h) => {
-          if (h.y == null) return; const y = Y(h.y); g.strokeStyle = h.color || C.mute; g.lineWidth = h.w || 1; g.setLineDash(h.dash || [4, 4]);
-          g.beginPath(); g.moveTo(0, y); g.lineTo(pw, y); g.stroke(); g.setLineDash([]);
-          if (h.label) { g.font = `600 10px ${font}`; const tw = g.measureText(h.label).width + 8, ty = Math.max(bx.y0 + 7, y - 8);
-            g.fillStyle = C.card; g.globalAlpha = .9; g.fillRect(pw - tw - 2, ty - 7, tw, 14); g.globalAlpha = 1;
-            g.fillStyle = h.color || C.mute; g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(h.label, pw - 6, ty); g.font = `11px ${font}`; }
+          if (h.y == null) return; const y = Y(h.y), off = h.edge ? (y < bx.y0 ? -1 : y > bx.y1 ? 1 : 0) : 0;   // edge: 화면 밖이면 선 대신 위·아래 끝에 이름표(차트를 찌그러뜨리지 않음)
+          if (!off) { g.strokeStyle = h.color || C.mute; g.lineWidth = h.w || 1; g.setLineDash(h.dash || [4, 4]);
+            g.beginPath(); g.moveTo(0, y); g.lineTo(pw, y); g.stroke(); g.setLineDash([]); }
+          if (h.label) labs.push({lb: off ? h.label + (off > 0 ? " ↓" : " ↑") : h.label, off, color: h.color || C.mute,
+            ty: off < 0 ? bx.y0 + 8 : off > 0 ? bx.y1 - 8 : Math.max(bx.y0 + 7, y - 8)});
         });
+        // 이름표끼리 겹치면 위아래로 벌림(15px), 칸 밖으로 나가면 아래에서부터 밀어 올림
+        labs.sort((u, v) => u.ty - v.ty);
+        for (let i = 1; i < labs.length; i++) labs[i].ty = Math.max(labs[i].ty, labs[i - 1].ty + 15);
+        for (let i = labs.length - 1; i >= 0; i--) labs[i].ty = Math.min(labs[i].ty, i === labs.length - 1 ? bx.y1 - 8 : labs[i + 1].ty - 15);
+        g.font = `600 10px ${font}`;
+        labs.forEach((L) => { const tw = g.measureText(L.lb).width + 8;
+          g.fillStyle = C.card; g.globalAlpha = .9; g.fillRect(pw - tw - 2, L.ty - 7, tw, 14); g.globalAlpha = 1;
+          if (L.off) { g.strokeStyle = L.color; g.lineWidth = 1; g.strokeRect(pw - tw - 2 + .5, L.ty - 7 + .5, tw - 1, 13); }
+          g.fillStyle = L.color; g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(L.lb, pw - 6, L.ty); });
+        g.font = `11px ${font}`;
         // 계열
         for (const s of p.series) {
           if (s.hidden) continue;

@@ -136,7 +136,36 @@ function todayBar(p) {
   const c = m.regularMarketPrice; if (o == null) return {day, o: c, h: c, l: c, c, prev: m.chartPreviousClose ?? m.previousClose, time: m.regularMarketTime};
   return {day, o, h: Math.max(h, c), l: Math.min(l, c), c, prev: m.chartPreviousClose ?? m.previousClose, time: m.regularMarketTime};
 }
-async function refreshQuote(sym) { const p = parseY(await liveGet(sym, "1d")); if (p) LQ[sym] = Object.assign(todayBar(p), {intra: p}); return LQ[sym]; }
+// 12-04 사용자 '증권사는 다 프리·애프터·주간거래 포함, 급락(QQQ -2.5%)을 안 보는 게 이상' → 로빈후드 24시간 시세(5분 봉 + 최신 체결가).
+// 공개 페이지 = 푸시 서버 /q 가 대신 받아 줌(브라우저 직접 호출은 CORS 로 막힘), PC 미리보기 = devserve /q. 모양 같음.
+const SESS = {r: "정규장", p: "프리마켓", a: "애프터마켓", n: "주간거래"};
+const nyMin = (ts) => { const p = new Intl.DateTimeFormat("en-US", {timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).formatToParts(new Date(ts * 1000)); return +p.find((x) => x.type === "hour").value * 60 + +p.find((x) => x.type === "minute").value; };
+const sessOf = (ts) => { const m = nyMin(ts); return m >= 570 && m < 960 ? "r" : m >= 960 && m < 1200 ? "a" : m >= 240 && m < 570 ? "p" : "n"; };
+const tday = (ts) => nyDate(ts + 4 * 3600);   // 뉴욕 20시 이후 주간거래(오버나이트)는 다음 거래일 몫
+function closeBefore(sym, day) {   // 그날 직전 거래일 공식 종가(봇 자료)
+  const px = H?.px?.[sym]; if (!px) return null;
+  for (let i = H.dates.length - 1; i >= 0; i--) if (H.dates[i] < day) return px.c[i]; return null;
+}
+function rhBar(sym, q, hb) {   // 최신 거래일 봉: 정규장이 열렸으면 정규장만, 아직이면 프리·주간거래 시세로 임시 봉
+  const tl = Date.parse(q.lt) / 1000 || 0, te = q.et ? Date.parse(q.et) / 1000 : 0, ext = te > tl && q.ext > 0;
+  const t = ext ? te : tl, p = ext ? q.ext : q.last; if (!(p > 0)) return null;
+  const day = tday(t), bars = ((hb && hb.b) || []).map((b) => ({t: Date.parse(b[0]) / 1000, o: b[1], h: b[2], l: b[3], c: b[4], s: b[5]})).filter((b) => b.c > 0 && tday(b.t) === day);
+  const reg = bars.filter((b) => b.s === "r"), use = reg.length ? reg : bars;
+  const regC = reg.length ? (tday(tl) === day ? q.last : reg[reg.length - 1].c) : null, c = regC ?? p;
+  const o = use.length ? use[0].o : c, h = Math.max(c, ...use.map((b) => b.h)), l = Math.min(c, ...use.map((b) => b.l));
+  const prev = closeBefore(sym, day) ?? (q.pd < day ? q.pc : null), sess = sessOf(t);
+  return {day, o, h, l, c, prev, time: t, px: p, sess, base: sess === "a" && regC ? regC : prev, pre: !reg.length, bars};
+}
+async function refreshQuotes(syms) {
+  syms = [...new Set(syms.filter((s) => /^[A-Z]{1,5}$/.test(s)))]; if (!syms.length) return;
+  if (AND) { await Promise.all(syms.map(async (sym) => { const p = parseY(await liveGet(sym, "1d")); if (p) LQ[sym] = Object.assign(todayBar(p), {intra: p}); })); return; }
+  let j = null; try { const r = await fetch(`${WEB ? PUSH : ""}/q?s=${syms.join(",")}`, {cache: "no-store"}); if (r.ok) j = await r.json(); } catch (e) {}
+  if (!j || !j.q) return;
+  j.q.forEach((q) => { const b = rhBar(q.s, q, (j.h || []).find((x) => x.s === q.s)); if (b) LQ[q.s] = b; });
+}
+const liveTag = (sym) => { const q = LQ[sym]; return q?.pre ? ` (${SESS[q.sess] || "시간외"} 시세)` : q?.sess && q.sess !== "r" ? " (정규장 마감)" : " (장중)"; };   // 정규장 전 임시 봉
+const refreshQuote = (sym) => refreshQuotes([sym]).then(() => LQ[sym]);
+async function refreshVix() { if (WEB) return; const p = parseY(await liveGet("^VIX", "1d")); if (p) LQ["^VIX"] = todayBar(p); }
 const fgNow = (g) => LQ.FG?.v ?? D.fg_now?.v ?? g.fg;   // 12-04 표기는 늘 최신 값(실시간 → 봇이 받은 최신 → 종가)
 async function refreshFG() { const j = await liveGet("FG", "1d"); if (j && j.fg != null) LQ.FG = {v: j.fg, at: j.at}; }
 
@@ -1201,7 +1230,7 @@ function todo() {
 }
 // ── 기록(차트) ──
 const LSYM = [["TQQQ", "TQQQ"], ["QLD", "QLD"], ["QQQ", "QQQ"], ["ACC", "계좌"]];
-const LR = [["1d", "1일"], ["5d", "1주"], ["1m", "1개월"], ["3m", "3개월"], ["6m", "6개월"], ["1y", "1년"], ["5y", "5년"], ["all", "전체"]];
+const LR = [["1m", "1개월"], ["3m", "3개월"], ["6m", "6개월"], ["1y", "1년"], ["5y", "5년"], ["all", "전체"]];   // 12-04 사용자: 1일·1주는 아무도 안 보고 보이지도 않음 → 뺌
 const BARS = {"1m": 21, "3m": 63, "6m": 126, "1y": 252, "5y": 1260, all: 1e9};
 const NAMES = {TQQQ: "TQQQ · 나스닥100 일간 3배", QLD:"QLD · 나스닥100 일간 2배", QQQ: "QQQ · 나스닥100", QQQM: "QQQM · 나스닥100(저보수)", ACC: "계좌 평가금액"};
 let logChart = null, sigChart = null;
@@ -1211,6 +1240,7 @@ function log() {   // 6단계(11-27): 종목 상세처럼 가격 → 차트 → 
     <div class="lg-ctl">${seg(LR, S.lrange, "lr", "sm lg-r")}${S.lsym !== "ACC" ? `<button class="lg-t" id="ltBtn">${S.ltype === "line" ? "라인" : "캔들"}</button>` : ""}</div>
     <div class="lg-leg" id="logcap"></div></div><div id="rounds"></div>`;
   $("#view").innerHTML = html;
+  if (OSYM.includes(S.lsym)) seeOrd(S.lsym); ordDots();
   bindSeg("ls", (v) => { S.lsym = v; save(); render(); });
   bindSeg("lr", (v) => { S.lrange = v; save(); render(); });
   if ($("#ltBtn")) $("#ltBtn").onclick = () => { S.ltype = S.ltype === "line" ? "candle" : "line"; save(); render(); };
@@ -1246,15 +1276,43 @@ function log() {   // 6단계(11-27): 종목 상세처럼 가격 → 차트 → 
 function qhead(sym, bar, intraday) {
   const el = $("#qhead"); if (!el) return;
   if (!bar) { el.innerHTML = ""; return; }
-  const ch = bar.c - bar.prev, live = bar.time && nyDate(bar.time) === bar.day && Date.now() / 1000 - bar.time < 1800;
-  el.innerHTML = `<div class="qh"><div class="t2">${NAMES[sym]}</div><div class="qp">${usd2(bar.c)}</div>
-    <div class="${cls(ch)} t1">${ch >= 0 ? "▲" : "▼"} ${usd2(Math.abs(ch)).slice(1)} (${pct(ch / bar.prev, 2)})</div>
-    <div class="t2">${bar.time ? `${live ? '<span class="livedot"></span>실시간 · ' : ""}${kst(bar.time)} KST 기준` : `${ymd(bar.day)} 종가`} · 전일 종가 ${usd2(bar.prev)}</div></div>`;
+  // 12-04: 가격 = 어느 구간이든 최신 체결가(증권사 앱처럼), 등락 = 기준가 대비(애프터마켓은 그날 정규장 종가, 그 밖엔 직전 정규장 종가)
+  const px = bar.px ?? bar.c, base = bar.base ?? bar.prev, ch = px - base, live = bar.time && Date.now() / 1000 - bar.time < 900;
+  el.innerHTML = `<div class="qh"><div class="t2">${NAMES[sym]}</div><div class="qp">${usd2(px)}${bar.sess ? `<span class="qs ${bar.sess === "r" ? "" : "ext"}">${SESS[bar.sess]}</span>` : ""}</div>
+    <div class="${cls(ch)} t1">${ch >= 0 ? "▲" : "▼"} ${usd2(Math.abs(ch)).slice(1)} (${pct(ch / base, 2)})</div>
+    <div class="t2">${bar.time ? `${live ? '<span class="livedot"></span>실시간 · ' : ""}${kst(bar.time)} KST` : `${ymd(bar.day)} 종가`} · 기준가 ${usd2(base)}</div></div>`;
+}
+// 12-04 사용자 '주문선을 사람들이 눈치채게, 안 본 종목엔 알림처럼 빨간 점' → 종목 주문의 종류(매수·매도·방식)가 바뀌면 다시 켜짐, 그 종목 차트를 보면 꺼짐
+const OSYM = ["TQQQ", "QLD", "QQQ"];
+function ordSig(sym) {
+  try { const plan = (((sym === "TQQQ" ? rawData?.accounts : rawData?.variants?.[sym]?.accounts) || D.accounts)[S.prof] || {}).plan || {};
+    return [...(plan.swing || []), ...(plan.after || [])].filter((z) => z.symbol === sym && z.limit > 0).map((z) => z.side + ":" + z.how).sort().join(","); } catch (e) { return ""; }
+}
+const ordNew = (sym) => { const g = ordSig(sym); return !!g && (S.oseen || {})[sym] !== g; };
+function seeOrd(sym) { const g = ordSig(sym); if (g && (S.oseen || {})[sym] !== g) { S.oseen = Object.assign({}, S.oseen, {[sym]: g}); save(); } }
+function ordDots() {
+  document.querySelectorAll("[data-ls]").forEach((b) => b.classList.toggle("ndot", ordNew(b.dataset.ls)));
+  const t = $('#tabs [data-tab="log"]'); if (t) t.classList.toggle("ndot", OSYM.some(ordNew));
+}
+// 12-04 사용자 '차트에 지금 주문 예상 매수선, 매수하면 그에 따른 매도선도' → 할 일 탭과 같은 주문(봇 plan)을 가로선으로.
+// 매수 주문이 있으면 '체결되면 걸릴 매도 주문'도: 봇 규칙(swing_rules.sell_line)과 같게 — 차수 가격 조화평균(첫 매수보다 비싼 차수가 있으면 그 최고가) × (1+목표), 올림.
+function sellAfter(pxs, tp) {
+  const avg = pxs.length / pxs.reduce((z, p) => z + 1 / p, 0), top = Math.max(...pxs);
+  return Math.ceil((top > pxs[0] ? top : avg) * (1 + tp) * 100 - 1e-6) / 100;
+}
+function orderLines(sym, plan, sell) {
+  const out = [], tp = (PRODUCTS[sym]?.target || 0) / 100, core = dedupLots(plan.lots).filter((l) => l.how !== "예비" && l.px > 0);
+  const buys = [...(plan.swing || []), ...(plan.after || [])].filter((z) => z.side === "buy" && z.symbol === sym && z.limit > 0);
+  buys.forEach((b) => out.push({y: b.limit, label: `매수 주문 ${usd2(b.limit)}`, color: css("--up"), dash: [6, 4], w: 1.4, edge: true}));
+  if (sell) out.push({y: sell.limit, label: `매도 주문 ${usd2(sell.limit)}`, color: css("--down"), dash: [6, 4], w: 1.4, edge: true});
+  if (buys.length && tp) { const s2 = sellAfter([...core.map((l) => l.px), buys[0].limit], tp);
+    if (!sell || Math.abs(s2 - sell.limit) >= .01) out.push({y: s2, label: `매수 체결 시 매도 ${usd2(s2)}`, color: css("--down"), dash: [2, 3], w: 1.2, edge: true}); }
+  return out;
 }
 function drawLog() {
-  const sym = S.lsym, k = S.prof, intraday = S.lrange === "1d" || S.lrange === "5d";
+  if (!BARS[S.lrange]) S.lrange = "3m";   // 옛 1일·1주 기억
+  const sym = S.lsym, k = S.prof;
   const cap = $("#logcap"), el = $("#logchart");
-  if (intraday && sym !== "ACC") { drawIntraday(sym); return; }
   const n0 = H.dates.length; let x = H.dates.slice(), price;
   const vix = H.vix.c.slice(), fg = H.fg.slice(), bt=H.bt[S.assume ? "assume" : "real"]; let rounds_ = [], sbtT = [];
   const rsi = (H.rsi || []).slice(), rhi = (H.rsi_hi || []).slice(), rlo = (H.rsi_lo || []).slice(), qdd = (H.qdd || []).slice();
@@ -1286,7 +1344,7 @@ function drawLog() {
     const swOnly = (why) => !/^(추세|남는 돈|단타 끝|단타 자금|시작 기준)/.test(String(why || ""));
     sbt.acc[k].trades.forEach((t) => swOnly(t[5]) && addT(t[0], t[1], t[2], t[3], t[5], "bt", t[7]));
     (sacc[k]?.trades || []).forEach((t) => swOnly(t.why) && addT(t.date, t.side[0], t.symbol, t.price, t.why, "acc", t.info?.w));
-    const plan = sacc[k]?.plan || {}, sell = (plan.swing || []).find((z) => z.how === "목표가" && z.symbol === sym);
+    const plan = sacc[k]?.plan || {}, sell = (plan.swing || []).find((z) => z.how === "목표가" && z.symbol === sym), ol = orderLines(sym, plan, sell);
     const vb = own ? sbt.acc[k].swing.map(([a, b]) => ({i0: sbt.i0 + a, i1: sbt.i0 + b, color: css("--tq") + "26"})) : [];
     // 11-28 사용자 '200일선 매매는 QQQ 차트에만(신호 판단이 QQQ, TQQQ·QLD 는 200일선과 무관)' → QQQ 차트에 200일선 + 매수·매도 마름모 + 현금 대기 회색
     let ma200 = null;
@@ -1299,11 +1357,11 @@ function drawLog() {
     price = {pane: {h: 3, log: S.lrange === "all" || S.lrange === "5y", fmt: (y) => "$" + (y >= 100 ? y.toFixed(0) : y.toFixed(2)),
       series: [{type: S.ltype === "line" ? "line" : "candle", name: sym, o, h, l, c, y: c, color: css("--ink"), w: 1.6},
         ...(ma200 ? [{type: "line", name: "200일선", y: ma200, color: css("--B"), w: 1.6}] : [])],
-      markers: mk, vbands: vb, hlines: sell ? [{y: sell.limit, label: `목표가 ${usd2(sell.limit)}`, color: css("--up"), dash: [6, 4]}] : []}, mk};
+      markers: mk, vbands: vb, hlines: ol}, mk};
   }
   const N = x.length, rg = BARS[S.lrange] || 126, real = sym !== "ACC" ? H.px[sym].real_from : null;
   const tip = (i) => {
-    let s = `<b>${ymd(x[i])}${i >= n0 ? " (장중)" : ""}</b>`;
+    let s = `<b>${ymd(x[i])}${i >= n0 ? liveTag(sym) : ""}</b>`;
     if (sym === "ACC") price.pane.series.forEach((z) => { s += `<div class="tr"><i style="background:${z.color}"></i>${z.name}<b>${xmult(z.y[i])}</b></div>`; });
     else { const z = price.pane.series[0], pc = z.c[i - 1]; if (pc) s += ` <span class="${cls(z.c[i] - pc)}">전일 대비 ${pct(z.c[i] / pc - 1, 2)}</span>`;
       s += `<div class="g4"><span>시가</span><b>${usd2(z.o[i])}</b><span>고가</span><b class="up">${usd2(z.h[i])}</b><span>저가</span><b class="down">${usd2(z.l[i])}</b><span>종가</span><b>${usd2(z.c[i])}</b></div>`;
@@ -1344,27 +1402,6 @@ function drawLog() {
       {h: 1, fmt: (y) => y.toFixed(0), fix: [0, 100], series: [{type: "line", name: "공포탐욕지수", y: fg, color: css("--B"), w: 1.3}]}]});
   cap.innerHTML = sym === "ACC" ? `<span><i style="background:${css(P[k].v)}"></i>${P[k].name}</span><span><i style="background:${css("--Q")}"></i>QQQ 보유</span><span><i class="sq" style="background:${css("--tq")}40"></i>단타 보유</span><span class="mute">2000년=1 배수</span>`
     : `${sym !== "QQQ" ? `<span><b class="up">▲</b>매수</span><span><b style="color:#f08a00">▲</b>급락 예외 매수</span><span><b class="down">▼</b>매도</span>` : ""}${sym === "QQQ" ? `<span><i style="background:var(--B)"></i>200일선</span><span><b style="color:#0ca678">◆</b>200일선 매수</span><span><b style="color:#8b95a1">◆</b>200일선 매도</span><span><i class="sq" style="background:#8b95a140"></i>현금 대기</span>` : ""}${sym === S.inst ? `<span><i class="sq" style="background:${css("--tq")}26"></i>단타 보유</span>` : ""}${real && real > H.dates[0] ? `<span class="mute">${ymd(real).slice(0, 4)}년 이전 가정 가격</span>` : ""}`;
-}
-async function drawIntraday(sym) {
-  const el = $("#logchart"); if (!logChart || !el.querySelector("canvas")) el.innerHTML = wait("실시간 시세를 불러오는 중입니다");
-  const [p, pv] = await Promise.all([liveGet(sym, S.lrange).then(parseY), liveGet("^VIX", S.lrange).then(parseY)]);
-  if (S.tab !== "log" || S.lsym !== sym) return;
-  if (!p) { el.innerHTML = `<div class="desc">실시간 시세를 받지 못했습니다. 잠시 후 다시 시도하십시오.</div>`; return; }
-  const ix = p.t.map((t, i) => p.c[i] != null ? i : -1).filter((i) => i >= 0), x = ix.map((i) => kst(p.t[i]));
-  const step = S.lrange === "1d" ? 300 : 900, vm = {}; if (pv) pv.t.forEach((t, i) => { if (pv.c[i] != null) vm[Math.round(t / step)] = pv.c[i]; });
-  const vix = ix.map((i) => vm[Math.round(p.t[i] / step)] ?? null); for (let i = 1; i < vix.length; i++) if (vix[i] == null) vix[i] = vix[i - 1];
-  const prev = p.meta.chartPreviousClose ?? p.meta.previousClose, reg = (i) => !p.reg || S.lrange !== "1d" || (p.t[i] >= p.reg.start && p.t[i] < p.reg.end);
-  const pre = ix.map((i) => reg(i) ? null : 1), vb = []; let st = null;
-  pre.forEach((v, j) => { if (v && st == null) st = j; if (!v && st != null) { vb.push({i0: st, i1: j - 1, color: css("--soft")}); st = null; } }); if (st != null) vb.push({i0: st, i1: pre.length - 1, color: css("--soft")});
-  const tb = todayBar(p); LQ[sym] = Object.assign(tb, {intra: p}); qhead(sym, tb, true);
-  const o = ix.map((i) => p.o[i]), h = ix.map((i) => p.h[i]), l = ix.map((i) => p.l[i]), c = ix.map((i) => p.c[i]);
-  const keep = logChart && logChart._intra === sym + S.lrange ? logChart.r : null;
-  logChart = mkChart(el, {x, height: 380, range: keep || [0, x.length - 1], xfmt: (d) => d.slice(5), minBars: 6,
-    tip: (i) => `<b>${x[i]} KST</b><div class="g4"><span>시가</span><b>${usd2(o[i])}</b><span>고가</span><b class="up">${usd2(h[i])}</b><span>저가</span><b class="down">${usd2(l[i])}</b><span>종가</span><b>${usd2(c[i])}</b></div><div class="${cls(c[i] - prev)}">전일 종가 대비 ${pct(c[i] / prev - 1, 2)}</div><div class="t2">VIX ${num(vix[i], 2)}${reg(ix[i]) ? "" : " · 시간외"}</div>`,
-    panes: [{h: 3, fmt: (y) => "$" + y.toFixed(2), series: [{type: S.ltype === "line" ? "line" : "candle", name: sym, o, h, l, c, y: c, color: css("--ink")}], hlines: [{y: prev, label: `전일 종가 ${usd2(prev)}`, color: css("--mute")}], vbands: vb},
-            {h: 1, fmt: (y) => y.toFixed(1), series: [{type: "line", name: "VIX", y: vix, color: css("--warn"), w: 1.3}]}]});
-  if (logChart) logChart._intra = sym + S.lrange;
-  $("#logcap").innerHTML = `${S.lrange === "1d" ? "5분" : "15분"} 봉 · 한국시간 · 회색 음영 = 프리·애프터마켓 · 1분마다 자동 갱신(야후 파이낸스 시세)`;
 }
 
 // ── 신호 ──
@@ -1407,7 +1444,7 @@ function signal() {
   html += `<div class="card sg"><div class="sg-h"><div class="title">추세</div><span class="sg-chip ${tr.next_in ? "up" : "down"}">${tr.next_in === true ? "상승 · QQQ 보유" : tr.next_in === false ? `하락 · ${waitWord()}` : "-"}</span></div>
     ${sgRow(null, "QQQ와 200일선", `${pct(tr.gap)}`, tr.next_in ? "추세가 꺾이면 매도 알림이 옵니다" : "추세가 살아나면 QQQ 매수 알림이 옵니다")}
   </div>`;
-  html += `<div class="card"><div class="title">QQQ 차트</div>${seg(LR.slice(2), S.srange, "sr", "sm")}${seg([["candle", "캔들"], ["line", "라인"]], S.stype, "st", "sm tiny")}
+  html += `<div class="card"><div class="title">QQQ 차트</div>${seg(LR, S.srange, "sr", "sm")}${seg([["candle", "캔들"], ["line", "라인"]], S.stype, "st", "sm tiny")}
     <div id="sigchart"></div><div class="lg-leg"><span><i style="background:var(--B)"></i>200일선</span></div></div>`;
   const rate = (v) => v == null ? "—" : Math.round(v).toLocaleString("ko-KR") + "원";
   html += fold("fx", "달러 → 원화 환전", fx.on ? "환전 검토 신호" : `1달러 ${rate(fx.rate)} · 신호 없음`, `<div class="kv2"><div>지금 1달러</div><div><b>${rate(fx.rate)}</b></div><div>5년 평균</div><div>${rate(fx.avg5y)} (${pct(fx.gap)})</div><div>신호 발생</div><div>${rate(fx.on_line)} 이상에서 고점 -5%</div><div>최근 65일 고점</div><div>${rate(fx.high65)} (${pct(fx.drop)})</div></div>
@@ -1430,7 +1467,7 @@ function drawSignal() {
     const rg = BARS[S.srange] || 252;
   const keep = sigChart && sigChart.el.isConnected && sigChart._k === S.srange ? sigChart.r : null;
   sigChart = mkChart($("#sigchart"), {x, height: 520, range: [N - Math.min(rg, N), N - 1], xfmt: (d) => ymd(d),
-    tip: (i) => `<b>${ymd(x[i])}${i >= H.dates.length ? " (장중)" : ""}</b><div class="tr">QQQ 종가<b>${usd2(c[i])}</b></div><div class="tr">200일선<b>${usd2(ma[i])}</b><span class="${cls(c[i] / ma[i] - 1)}">${pct(c[i] / ma[i] - 1)}</span></div><div class="tr">1년 고점 대비<b>${pct(c[i] / hi[i] - 1)}</b></div><div class="tr">RSI(14)<b>${num(rsi[i], 1)}</b></div><div class="tr">VIX<b>${num(vix[i], 1)}</b></div><div class="tr">공포탐욕<b>${fg[i] != null ? Math.round(fg[i]) : "-"}</b></div>`,
+    tip: (i) => `<b>${ymd(x[i])}${i >= H.dates.length ? liveTag("QQQ") : ""}</b><div class="tr">QQQ 종가<b>${usd2(c[i])}</b></div><div class="tr">200일선<b>${usd2(ma[i])}</b><span class="${cls(c[i] / ma[i] - 1)}">${pct(c[i] / ma[i] - 1)}</span></div><div class="tr">1년 고점 대비<b>${pct(c[i] / hi[i] - 1)}</b></div><div class="tr">RSI(14)<b>${num(rsi[i], 1)}</b></div><div class="tr">VIX<b>${num(vix[i], 1)}</b></div><div class="tr">공포탐욕<b>${fg[i] != null ? Math.round(fg[i]) : "-"}</b></div>`,
     panes: [{h: 3, fmt: (y) => "$" + y.toFixed(0), series: [{type: S.stype === "line" ? "line" : "candle", name: "QQQ", o, h, l, c, y: c, color: css("--ink"), w: 1.6},
         {type: "line", name: "200일선", y: ma, color: css("--B"), w: 1.6}]},
       {h: 1, fmt: (y) => y.toFixed(0), fix: [20, 80], series: [{type: "line", name: "RSI(14)", y: rsi, color: css("--B"), w: 1.3}]},
@@ -1447,17 +1484,17 @@ function drawFx() {
       vbands: H.fxon.map(([a, b]) => ({i0: a, i1: b, color: css("--up") + "1c"}))}]});
 }
 
-// 실시간 갱신(1분): 기록·신호·할 일·홈에서 보이는 동안
+// 실시간 갱신(20초): 차트·신호·할 일·홈에서 보이는 동안. 12-04 세 종목을 한 번에(빨간 점·주문선이 세 종목 다 씀)
 let tickT = null;
 async function liveTick() {
-  clearTimeout(tickT); tickT = setTimeout(liveTick, 60000);
+  clearTimeout(tickT); tickT = setTimeout(liveTick, 20000);
   if (document.visibilityState === "visible" && D) {
-    const t = S.tab, syms = t === "log" ? [S.lsym, "^VIX"] : t === "signal" ? ["QQQ", "^VIX"] : [S.inst];
-    await Promise.all(syms.filter((s) => s !== "ACC").map(refreshQuote)); if (t === "log" || t === "signal") await refreshFG();
+    const t = S.tab;
+    await Promise.all([refreshQuotes(["TQQQ", "QLD", "QQQ", S.inst]), t === "log" || t === "signal" ? refreshVix() : 0]); if (t === "log" || t === "signal") await refreshFG();
     if (S.tab === t && H) {
       if (t === "signal" && $("#sigchart")) drawSignal();
-      if ((t === "home" || t === "todo") && LQ[S.inst] && LQ[S.inst].c !== liveTick._last) { liveTick._last = LQ[S.inst].c; render(); return; }
-      if (t === "log" && S.lsym !== "ACC") { if (S.lrange === "1d" || S.lrange === "5d") drawIntraday(S.lsym); else { const r = logChart && logChart.r; drawLog(); if (r && logChart) logChart.setRange(r[0], r[1] + (logChart.n > H.dates.length && r[1] === H.dates.length - 1 ? 1 : 0)); } }
+      const q = LQ[S.inst]; if ((t === "home" || t === "todo") && q && q.px !== liveTick._last && Date.now() - (liveTick._at || 0) > 55000) { liveTick._last = q.px; liveTick._at = Date.now(); render(); return; }
+      if (t === "log" && S.lsym !== "ACC" && $("#logchart")) { const r = logChart && logChart.r; drawLog(); if (r && logChart) logChart.setRange(r[0], r[1] + (logChart.n > H.dates.length && r[1] === H.dates.length - 1 ? 1 : 0)); }
     }
   }
 }
@@ -1632,6 +1669,7 @@ function render() {
   if (!PAGES[S.tab]) S.tab = "home";   // 없어진 화면(예: 11-27 폐기한 이야기)을 기억하고 있으면 홈으로
   pills();
   document.querySelectorAll("#tabs button").forEach((b) => { b.classList.toggle("on", b.dataset.tab === S.tab); b.onclick = () => go(b.dataset.tab); });
+  if (D) ordDots();
   if(S.inst!=="TQQQ"&&!rawData?.variants?.[S.inst]) { $("#view").innerHTML=wait(`${S.inst} 조합 자료를 기다리고 있습니다. 자료가 갱신되면 다시 표시됩니다.`); return; }
   try { (PAGES[S.tab] || home)(); const sb = staleBar(); if (sb) $("#view").insertAdjacentHTML("afterbegin", sb); setTimeout(maybeCoach, 700); }
   catch (e) {   // 오류 문구 대신 다시 그리기(1회), 그래도 안 되면 홈으로

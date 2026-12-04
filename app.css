@@ -572,3 +572,9 @@ em.hl{font-style:normal;font-weight:700;color:var(--ink);background:linear-gradi
 
 .stale{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff1e6;color:#d9480f;border-radius:12px;padding:9px 12px;margin:0 0 10px;font-size:13px;font-weight:700;word-break:keep-all}
 .stale button{flex:none;border:0;border-radius:9px;background:#d9480f;color:#fff;font:inherit;font-size:12.5px;padding:6px 10px;cursor:pointer}
+/* 12-04 안 본 주문 빨간 점(종목 버튼·아래 차트 탭) + 가격 옆 거래 구간 */
+.seg button.ndot,.tabs button.ndot{position:relative}
+.seg button.ndot::after{content:"";position:absolute;top:4px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--up);box-shadow:0 0 0 2px var(--soft,#f2f4f6)}
+.tabs button.ndot::after{content:"";position:absolute;top:2px;left:calc(50% + 9px);width:7px;height:7px;border-radius:50%;background:var(--up);box-shadow:0 0 0 2px var(--card)}
+.qh .qs{display:inline-block;vertical-align:middle;margin-left:8px;padding:2px 7px;border-radius:6px;font-size:12px;font-weight:700;letter-spacing:0;background:var(--soft);color:var(--sub)}
+.qh .qs.ext{background:#fff4e5;color:#d97706}
