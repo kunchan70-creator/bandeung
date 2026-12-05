@@ -1307,7 +1307,7 @@ function orderLines(sym, plan, sell) {
   buys.forEach((b) => out.push({y: b.limit, label: `매수 주문 ${usd2(b.limit)}`, color: css("--up"), dash: [6, 4], w: 1.4, edge: true}));
   if (sell) out.push({y: sell.limit, label: `매도 주문 ${usd2(sell.limit)}`, color: css("--down"), dash: [6, 4], w: 1.4, edge: true});
   // 12-05 사용자 '매도가를 a~b 로: 파란 점선 두 개, 사이는 초록' → b(욕심 상한)
-  if (sell && sell.limit_max > sell.limit + .005) out.push({y: sell.limit_max, label: `최대 ${usd2(sell.limit_max)}`, color: css("--down"), dash: [6, 4], w: 1.4, edge: true});
+  if (sell && sell.limit_max > sell.limit + .005) out.push({y: sell.limit_max, label: `상단 목표가 ${usd2(sell.limit_max)}`, color: css("--down"), dash: [6, 4], w: 1.4, edge: true});
   if (buys.length && tp) { const s2 = sellAfter([...core.map((l) => l.px), buys[0].limit], tp);
     if (!sell || Math.abs(s2 - sell.limit) >= .01) out.push({y: s2, label: `매수 체결 시 매도 ${usd2(s2)}`, color: css("--down"), dash: [2, 3], w: 1.2, edge: true}); }
   return out;
@@ -1411,7 +1411,7 @@ function drawLog() {
       {h: 1, fmt: (y) => y.toFixed(0), series: [{type: "line", name: "VIX", y: vix, color: css("--warn"), w: 1.3}]},
       {h: 1, fmt: (y) => y.toFixed(0), fix: [0, 100], series: [{type: "line", name: "공포탐욕지수", y: fg, color: css("--B"), w: 1.3}]}]});
   cap.innerHTML = sym === "ACC" ? `<span><i style="background:${css(P[k].v)}"></i>${P[k].name}</span><span><i style="background:${css("--Q")}"></i>QQQ 보유</span><span><i class="sq" style="background:${css("--tq")}40"></i>단타 보유</span><span class="mute">2000년=1 배수</span>`
-    : `${sym !== "QQQ" ? `<span><b class="up">▲</b>매수</span><span><b style="color:#f08a00">▲</b>급락 예외 매수</span><span><b class="down">▼</b>매도</span>` : ""}${sym === "QQQ" ? `<span><i style="background:var(--B)"></i>200일선</span><span><b style="color:#0ca678">◆</b>200일선 매수</span><span><b style="color:#8b95a1">◆</b>200일선 매도</span><span><i class="sq" style="background:#8b95a140"></i>현금 대기</span>` : ""}${sym === S.inst ? `<span><i class="sq" style="background:${css("--tq")}26"></i>단타 보유</span>` : ""}${price.pane.bands?.length ? `<span><i class="sq" style="background:#0ca67833"></i>매도 범위</span>` : ""}${real && real > H.dates[0] ? `<span class="mute">${ymd(real).slice(0, 4)}년 이전 가정 가격</span>` : ""}`;
+    : `${sym !== "QQQ" ? `<span><b class="up">▲</b>매수</span><span><b style="color:#f08a00">▲</b>급락 예외 매수</span><span><b class="down">▼</b>매도</span>` : ""}${sym === "QQQ" ? `<span><i style="background:var(--B)"></i>200일선</span><span><b style="color:#0ca678">◆</b>200일선 매수</span><span><b style="color:#8b95a1">◆</b>200일선 매도</span><span><i class="sq" style="background:#8b95a140"></i>현금 대기</span>` : ""}${sym === S.inst ? `<span><i class="sq" style="background:${css("--tq")}26"></i>단타 보유</span>` : ""}${price.pane.bands?.length ? `<span><i class="sq" style="background:#0ca67833"></i>목표가 구간</span>` : ""}${real && real > H.dates[0] ? `<span class="mute">${ymd(real).slice(0, 4)}년 이전 가정 가격</span>` : ""}`;
 }
 
 // ── 신호 ──
