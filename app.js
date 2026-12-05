@@ -20,7 +20,7 @@ const WD = ["일", "월", "화", "수", "목", "금", "토"];
 let D = null, H = null, rawData = null, rawHist = null;
 // 11-28 사용자 '전부 QQQ 로(QQQM 은 수수료 설명이 또 필요해 안 씀)': 1배 단타·200일선 보유 모두 QQQ
 // 12-05 매도 범위: target = 기본 매도(a, 봇 swing_rules.INST tp), 상한(b)은 봇 주문표 limit_max
-const PRODUCTS = {QQQ: {title:"1배 · 나스닥100", target:2.75}, QLD: {title:"일간 2배", target:5.5}, TQQQ: {title:"일간 3배", target:8.25}};
+const PRODUCTS = {QQQ: {title:"1배 · 나스닥100", target:2.75}, QLD: {title:"일간 2배", target:5}, TQQQ: {title:"일간 3배", target:8.25}};
 const productOptions = Object.entries(PRODUCTS).map(([s,p])=>[s,`${s} · ${p.title.match(/\d배/)[0]}`]);
 const S = load({prof: "B", tab: "home", h: "5", myKrw: "", year: "all", assume: true, view: "krw", cmode: "log",
                 lsym: "TQQQ", ltype: "candle", lrange: "3m", srange: "1y", stype: "line", frange: "5y", fee: "0.001", simd: "", sima: "", guideSeen: false,
