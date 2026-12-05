@@ -19,7 +19,8 @@ const col = (k) => `var(${P[k].v})`;
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
 let D = null, H = null, rawData = null, rawHist = null;
 // 11-28 사용자 '전부 QQQ 로(QQQM 은 수수료 설명이 또 필요해 안 씀)': 1배 단타·200일선 보유 모두 QQQ
-const PRODUCTS = {QQQ: {title:"1배 · 나스닥100", target:2.5}, QLD: {title:"일간 2배", target:5}, TQQQ: {title:"일간 3배", target:7.5}};
+// 12-05 매도 범위: target = 기본 매도(a, 봇 swing_rules.INST tp), 상한(b)은 봇 주문표 limit_max
+const PRODUCTS = {QQQ: {title:"1배 · 나스닥100", target:2.75}, QLD: {title:"일간 2배", target:5.5}, TQQQ: {title:"일간 3배", target:8.25}};
 const productOptions = Object.entries(PRODUCTS).map(([s,p])=>[s,`${s} · ${p.title.match(/\d배/)[0]}`]);
 const S = load({prof: "B", tab: "home", h: "5", myKrw: "", year: "all", assume: true, view: "krw", cmode: "log",
                 lsym: "TQQQ", ltype: "candle", lrange: "3m", srange: "1y", stype: "line", frange: "5y", fee: "0.001", simd: "", sima: "", guideSeen: false,
@@ -641,7 +642,7 @@ function eduLessons() {
       art: `<div class="ed-win"><small>아침 알림 · 장 마감 매수</small>${winStrip("pre", "2026-11-30", "2026-12-01")}<small>저녁 알림 · 지정가 주문</small>${winStrip("reg", "2026-11-30", "2026-12-01")}</div>`},
     {h: "10거래일 안에<br>정리합니다", p: `마지막 매수일부터 <b>10거래일</b> 안에 목표가에 닿지 않으면, 그날 장 마감에 손익과 관계없이 전량 매도합니다. 레버리지는 오래 들고 있을수록 손실이 커질 수 있습니다.`,
       art: `<div class="ed-days">${Array.from({length: 10}, (_, i) => `<i style="--k:${i}" class="${i === 9 ? "end" : ""}">${i + 1}</i>`).join("")}</div><div class="ed-cap">10일째 장 마감 = 정리</div>`},
-    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +7.5%). ${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}차트는 기준인 <b>QQQ</b>입니다. 알림은 아침(정규장 전까지 매수)과 저녁(오늘 밤 정규장) 두 번 옵니다. 멈추면 읽고 <b>계속</b>을 누르십시오.`, replay: true},
+    {h: "실제 거래로<br>따라가 보십시오", p: `2025년 4월 관세 폭락 때, <b>TQQQ를 고른 경우</b>의 실제 거래입니다(목표 +${PRODUCTS.TQQQ.target}%).${S.inst !== "TQQQ" ? `${S.inst}는 날짜와 순서는 같고 가격과 목표(+${PRODUCTS[S.inst].target}%)만 다릅니다. ` : ""}차트는 기준인 <b>QQQ</b>입니다. 알림은 아침(정규장 전까지 매수)과 저녁(오늘 밤 정규장) 두 번 옵니다. 멈추면 읽고 <b>계속</b>을 누르십시오.`, replay: true},
     {h: "평소에는<br>200일선을 따릅니다", p: `QQQ가 200일선 위로 확실히 올라서면 <b>QQQ 매수</b>, 확실히 내려가면 <b>매도 후 현금 대기</b>입니다. 공포 단타가 끝나도 <b>10거래일</b>은 현금으로 기다렸다가 QQQ를 다시 매수합니다. 이 주문도 알림으로 옵니다.`,
       art: `<div class="tour-checklist"><div style="--i:0"><b>200일선 위</b><span>QQQ 보유</span></div><div style="--i:1"><b>200일선 아래</b><span>현금 대기</span></div></div>`},
     {h: "손실도<br>날 수 있습니다", p: `과거 성적은 미래를 보장하지 않습니다.${sc ? ` 과거 공포 단타를 보유하는 동안 계좌는 최대 <b>${pct(sc.sw_acc_worst, 0)}</b>까지 평가손실이 났습니다.` : ""} 감당할 수 있는 비중으로 시작하십시오.`,
@@ -1305,9 +1306,18 @@ function orderLines(sym, plan, sell) {
   const buys = [...(plan.swing || []), ...(plan.after || [])].filter((z) => z.side === "buy" && z.symbol === sym && z.limit > 0);
   buys.forEach((b) => out.push({y: b.limit, label: `매수 주문 ${usd2(b.limit)}`, color: css("--up"), dash: [6, 4], w: 1.4, edge: true}));
   if (sell) out.push({y: sell.limit, label: `매도 주문 ${usd2(sell.limit)}`, color: css("--down"), dash: [6, 4], w: 1.4, edge: true});
+  // 12-05 사용자 '매도가를 a~b 로: 파란 점선 두 개, 사이는 초록' → b(욕심 상한)
+  if (sell && sell.limit_max > sell.limit + .005) out.push({y: sell.limit_max, label: `최대 ${usd2(sell.limit_max)}`, color: css("--down"), dash: [6, 4], w: 1.4, edge: true});
   if (buys.length && tp) { const s2 = sellAfter([...core.map((l) => l.px), buys[0].limit], tp);
     if (!sell || Math.abs(s2 - sell.limit) >= .01) out.push({y: s2, label: `매수 체결 시 매도 ${usd2(s2)}`, color: css("--down"), dash: [2, 3], w: 1.2, edge: true}); }
   return out;
+}
+// 12-05 매도 범위 띠(a~b, 초록): 첫 매수일부터 오른쪽 끝까지
+function sellBand(sell, plan, x) {
+  if (!sell || !(sell.limit_max > sell.limit + .005)) return [];
+  const d0 = dedupLots(plan.lots).map((l) => l.d).filter(Boolean).sort()[0], i0 = d0 ? x.findIndex((d) => d >= d0) : x.length - 1;
+  const ya = x.map((_, i) => i >= Math.max(0, i0) ? sell.limit : null), yb = x.map((_, i) => i >= Math.max(0, i0) ? sell.limit_max : null);
+  return [{ya, yb, color: "#0ca67833"}];
 }
 function drawLog() {
   if (!BARS[S.lrange]) S.lrange = "3m";   // 옛 1일·1주 기억
@@ -1357,7 +1367,7 @@ function drawLog() {
     price = {pane: {h: 3, log: S.lrange === "all" || S.lrange === "5y", fmt: (y) => "$" + (y >= 100 ? y.toFixed(0) : y.toFixed(2)),
       series: [{type: S.ltype === "line" ? "line" : "candle", name: sym, o, h, l, c, y: c, color: css("--ink"), w: 1.6},
         ...(ma200 ? [{type: "line", name: "200일선", y: ma200, color: css("--B"), w: 1.6}] : [])],
-      markers: mk, vbands: vb, hlines: ol}, mk};
+      markers: mk, vbands: vb, hlines: ol, bands: sellBand(sell, plan, x)}, mk};
   }
   const N = x.length, rg = BARS[S.lrange] || 126, real = sym !== "ACC" ? H.px[sym].real_from : null;
   const tip = (i) => {
@@ -1401,7 +1411,7 @@ function drawLog() {
       {h: 1, fmt: (y) => y.toFixed(0), series: [{type: "line", name: "VIX", y: vix, color: css("--warn"), w: 1.3}]},
       {h: 1, fmt: (y) => y.toFixed(0), fix: [0, 100], series: [{type: "line", name: "공포탐욕지수", y: fg, color: css("--B"), w: 1.3}]}]});
   cap.innerHTML = sym === "ACC" ? `<span><i style="background:${css(P[k].v)}"></i>${P[k].name}</span><span><i style="background:${css("--Q")}"></i>QQQ 보유</span><span><i class="sq" style="background:${css("--tq")}40"></i>단타 보유</span><span class="mute">2000년=1 배수</span>`
-    : `${sym !== "QQQ" ? `<span><b class="up">▲</b>매수</span><span><b style="color:#f08a00">▲</b>급락 예외 매수</span><span><b class="down">▼</b>매도</span>` : ""}${sym === "QQQ" ? `<span><i style="background:var(--B)"></i>200일선</span><span><b style="color:#0ca678">◆</b>200일선 매수</span><span><b style="color:#8b95a1">◆</b>200일선 매도</span><span><i class="sq" style="background:#8b95a140"></i>현금 대기</span>` : ""}${sym === S.inst ? `<span><i class="sq" style="background:${css("--tq")}26"></i>단타 보유</span>` : ""}${real && real > H.dates[0] ? `<span class="mute">${ymd(real).slice(0, 4)}년 이전 가정 가격</span>` : ""}`;
+    : `${sym !== "QQQ" ? `<span><b class="up">▲</b>매수</span><span><b style="color:#f08a00">▲</b>급락 예외 매수</span><span><b class="down">▼</b>매도</span>` : ""}${sym === "QQQ" ? `<span><i style="background:var(--B)"></i>200일선</span><span><b style="color:#0ca678">◆</b>200일선 매수</span><span><b style="color:#8b95a1">◆</b>200일선 매도</span><span><i class="sq" style="background:#8b95a140"></i>현금 대기</span>` : ""}${sym === S.inst ? `<span><i class="sq" style="background:${css("--tq")}26"></i>단타 보유</span>` : ""}${price.pane.bands?.length ? `<span><i class="sq" style="background:#0ca67833"></i>매도 범위</span>` : ""}${real && real > H.dates[0] ? `<span class="mute">${ymd(real).slice(0, 4)}년 이전 가정 가격</span>` : ""}`;
 }
 
 // ── 신호 ──
